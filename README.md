@@ -46,6 +46,7 @@ npm run preview
 | `S` | Stop · `H` Hold position |
 | `E` `F` `C` `B` | Build supply / military / tech / turret |
 | `Q` `W` | Train, with a structure selected |
+| `M` | Pause menu (Resume / Restart / Quit) |
 | `F1` or `?` | Full control reference, in game |
 | `Ctrl` + `1`–`9` | Assign control group |
 | `1`–`9` | Recall control group |

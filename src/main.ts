@@ -341,13 +341,20 @@ class Game {
       this.toggleHelp();
       return;
     }
+    // M opens the menu. Escape cannot be relied on: in fullscreen the browser
+    // consumes it to exit, and the page never sees the keydown at all.
+    if (k === 'm') {
+      e.preventDefault();
+      if (this.helpOpen) this.toggleHelp();
+      else this.toggleMenu();
+      return;
+    }
     if (k === 'escape') {
-      // Escape peels back one layer at a time, then opens the menu.
+      // Only ever cancels — never opens the menu, since it may not arrive.
       if (this.helpOpen) this.toggleHelp();
       else if (this.menuOpen) this.toggleMenu(false);
       else if (this.view.placing) this.view.placing = null;
-      else if (this.view.selection.size > 0) this.view.selection.clear();
-      else this.toggleMenu(true);
+      else this.view.selection.clear();
       return;
     }
     if (k === ' ') {
