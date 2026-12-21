@@ -71,8 +71,23 @@ class Game {
   private miniDragging = false;
   private lastClickTime = 0;
   private lastClickId = -1;
+  /** Middle-mouse drag panning, replacing the old WASD binding. */
+  private panDragging = false;
+  private panLastX = 0;
+  private panLastY = 0;
+  private helpOpen = false;
+  private alarmEl: HTMLElement | null = null;
+  private alarmOn = false;
+  private alarmCheck = 0;
+  private cleanups: Array<() => void> = [];
+  private running = true;
+  private menuOpen = false;
+  /** Space-pause, kept separate so closing the menu doesn't unpause it. */
+  private manualPause = false;
+  readonly settings: { seed: number; faction: FactionId; diff: AiDifficulty };
 
   constructor(seed: number, playerFaction: FactionId, enemyFaction: FactionId, diff: AiDifficulty) {
+    this.settings = { seed, faction: playerFaction, diff };
     this.world = createMatch({ seed, playerFaction, enemyFaction });
     this.ais = [new AiController(2, diff)];
 
@@ -100,6 +115,7 @@ class Game {
       onAttackMove: () => this.armAttackMove(),
     });
 
+    this.alarmEl = document.getElementById('alarm');
     this.resize();
     const start = this.world.players[PID];
     this.cam.centerOn(start.startX, start.startY);
@@ -120,24 +136,85 @@ class Game {
     this.cam.resize(rect.width, rect.height);
   };
 
+  /** Registers a listener and records how to remove it again. */
+  private on(
+    target: Window | HTMLElement,
+    type: string,
+    handler: EventListenerOrEventListenerObject,
+    opts?: AddEventListenerOptions,
+  ): void {
+    target.addEventListener(type, handler, opts);
+    this.cleanups.push(() => target.removeEventListener(type, handler, opts));
+  }
+
+  private byId(id: string): HTMLElement | null {
+    return document.getElementById(id);
+  }
+
   private bindEvents(): void {
-    window.addEventListener('resize', this.resize);
+    this.on(window, 'resize', this.resize);
 
-    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    this.canvas.addEventListener('mousedown', this.onMouseDown);
-    window.addEventListener('mousemove', this.onMouseMove);
-    window.addEventListener('mouseup', this.onMouseUp);
-    this.canvas.addEventListener('mouseenter', () => (this.mouseInside = true));
-    this.canvas.addEventListener('mouseleave', () => (this.mouseInside = false));
-    this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    this.on(this.canvas, 'contextmenu', (e) => e.preventDefault());
+    this.on(this.canvas, 'mousedown', this.onMouseDown as EventListener);
+    this.on(window, 'mousemove', this.onMouseMove as EventListener);
+    this.on(window, 'mouseup', this.onMouseUp as EventListener);
+    this.on(this.canvas, 'mouseenter', () => (this.mouseInside = true));
+    this.on(this.canvas, 'mouseleave', () => (this.mouseInside = false));
+    this.on(this.canvas, 'wheel', this.onWheel as EventListener, { passive: false });
 
-    this.miniCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    this.miniCanvas.addEventListener('mousedown', this.onMiniDown);
-    this.miniCanvas.addEventListener('mousemove', this.onMiniMove);
-    window.addEventListener('mouseup', () => (this.miniDragging = false));
+    this.on(this.miniCanvas, 'contextmenu', (e) => e.preventDefault());
+    this.on(this.miniCanvas, 'mousedown', this.onMiniDown as EventListener);
+    this.on(this.miniCanvas, 'mousemove', this.onMiniMove as EventListener);
+    this.on(window, 'mouseup', () => {
+      this.miniDragging = false;
+      this.panDragging = false;
+    });
 
-    window.addEventListener('keydown', this.onKeyDown);
-    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    this.on(window, 'keydown', this.onKeyDown as EventListener);
+    this.on(window, 'keyup', (e: Event) => {
+      this.keys.delete((e as KeyboardEvent).key.toLowerCase());
+    });
+    // Keys can stick if the tab loses focus mid-press.
+    this.on(window, 'blur', () => this.keys.clear());
+
+    const close = this.byId('help-close');
+    if (close) this.on(close, 'click', () => this.toggleHelp());
+
+    const btnMenu = this.byId('btn-menu');
+    if (btnMenu) this.on(btnMenu, 'click', () => this.toggleMenu());
+    const btnHelp = this.byId('btn-help');
+    if (btnHelp) this.on(btnHelp, 'click', () => this.toggleHelp());
+
+    const resume = this.byId('gm-resume');
+    if (resume) this.on(resume, 'click', () => this.toggleMenu(false));
+    const gmHelp = this.byId('gm-help');
+    if (gmHelp)
+      this.on(gmHelp, 'click', () => {
+        this.toggleMenu(false);
+        this.toggleHelp();
+      });
+    const restart = this.byId('gm-restart');
+    if (restart) this.on(restart, 'click', () => this.onRestart());
+    const quit = this.byId('gm-quit');
+    if (quit) this.on(quit, 'click', () => this.onQuit());
+  }
+
+  /** Opens or closes the pause menu. Omit `open` to toggle. */
+  toggleMenu(open?: boolean): void {
+    this.menuOpen = open ?? !this.menuOpen;
+    this.byId('gamemenu')?.classList.toggle('hidden', !this.menuOpen);
+    // The menu pauses, but an explicit Space-pause stays paused on close.
+    this.paused = this.menuOpen || this.manualPause;
+  }
+
+  /** Tears down listeners and halts the loop so a new match can replace it. */
+  destroy(): void {
+    this.running = false;
+    for (const off of this.cleanups) off();
+    this.cleanups.length = 0;
+    this.byId('gamemenu')?.classList.add('hidden');
+    this.byId('help')?.classList.add('hidden');
+    this.byId('alarm')?.classList.remove('on');
   }
 
   private canvasPos(e: MouseEvent): { x: number; y: number } {
@@ -156,6 +233,14 @@ class Game {
         return;
       }
       this.issueContextOrder(p.x, p.y);
+      return;
+    }
+    if (e.button === 1) {
+      // Middle-drag grabs the map and pulls it.
+      e.preventDefault();
+      this.panDragging = true;
+      this.panLastX = p.x;
+      this.panLastY = p.y;
       return;
     }
     if (e.button !== 0) return;
@@ -177,6 +262,12 @@ class Game {
     const p = this.canvasPos(e);
     this.mouseX = p.x;
     this.mouseY = p.y;
+    if (this.panDragging) {
+      this.cam.pan((this.panLastX - p.x) / this.cam.zoom, (this.panLastY - p.y) / this.cam.zoom);
+      this.panLastX = p.x;
+      this.panLastY = p.y;
+      return;
+    }
     if (this.view.dragging) {
       this.view.dragX1 = p.x;
       this.view.dragY1 = p.y;
@@ -198,6 +289,10 @@ class Game {
   };
 
   private onMouseUp = (e: MouseEvent): void => {
+    if (e.button === 1) {
+      this.panDragging = false;
+      return;
+    }
     if (e.button !== 0 || !this.view.dragging) return;
     this.view.dragging = false;
     const dx = Math.abs(this.view.dragX1 - this.view.dragX0);
@@ -241,14 +336,24 @@ class Game {
     const k = e.key.toLowerCase();
     this.keys.add(k);
 
+    if (k === 'f1' || k === '?' || k === '/') {
+      e.preventDefault();
+      this.toggleHelp();
+      return;
+    }
     if (k === 'escape') {
-      if (this.view.placing) this.view.placing = null;
-      else this.view.selection.clear();
+      // Escape peels back one layer at a time, then opens the menu.
+      if (this.helpOpen) this.toggleHelp();
+      else if (this.menuOpen) this.toggleMenu(false);
+      else if (this.view.placing) this.view.placing = null;
+      else if (this.view.selection.size > 0) this.view.selection.clear();
+      else this.toggleMenu(true);
       return;
     }
     if (k === ' ') {
       e.preventDefault();
-      this.paused = !this.paused;
+      this.manualPause = !this.manualPause;
+      this.paused = this.manualPause || this.menuOpen;
       return;
     }
 
@@ -551,14 +656,52 @@ class Game {
 
   // -- loop ----------------------------------------------------------------
 
+  /**
+   * Flags when anything hostile is inside the player's base. Without this you
+   * only notice a raid once the buildings are already gone.
+   */
+  private updateAlarm(): void {
+    if (this.alarmCheck-- > 0) return;
+    this.alarmCheck = 20;
+
+    const w = this.world;
+    let threatened = false;
+    for (const e of w.entities) {
+      if (!e.alive || e.owner !== PID || e.kind !== EKind.Building) continue;
+      const ids = w.near(e.x, e.y, TILE * 9);
+      for (let i = 0; i < ids.length; i++) {
+        const o = w.byId.get(ids[i]);
+        if (!o || !o.alive || o.owner === 0 || o.owner === PID) continue;
+        if (o.kind === EKind.Resource) continue;
+        threatened = true;
+        break;
+      }
+      if (threatened) break;
+    }
+
+    if (threatened !== this.alarmOn) {
+      this.alarmOn = threatened;
+      this.alarmEl?.classList.toggle('on', threatened);
+      if (threatened) w.notice('Your base is under attack', PID);
+    }
+  }
+
+  private toggleHelp(): void {
+    this.helpOpen = !this.helpOpen;
+    const el = document.getElementById('help');
+    if (el) el.classList.toggle('hidden', !this.helpOpen);
+  }
+
   private panCamera(dtMs: number): void {
     const speed = (900 / this.cam.zoom) * (dtMs / 1000);
     let dx = 0;
     let dy = 0;
-    if (this.keys.has('a') || this.keys.has('arrowleft')) dx -= speed;
-    if (this.keys.has('d') || this.keys.has('arrowright')) dx += speed;
-    if (this.keys.has('w') || this.keys.has('arrowup')) dy -= speed;
-    if (this.keys.has('s') || this.keys.has('arrowdown')) dy += speed;
+    // Arrows only — W/A/S/D are command hotkeys (attack-move, stop, train),
+    // and binding them to the camera as well made both fire at once.
+    if (this.keys.has('arrowleft')) dx -= speed;
+    if (this.keys.has('arrowright')) dx += speed;
+    if (this.keys.has('arrowup')) dy -= speed;
+    if (this.keys.has('arrowdown')) dy += speed;
 
     // Edge scrolling, but only while the pointer is over the battlefield.
     if (this.mouseInside && !this.view.dragging) {
@@ -571,7 +714,19 @@ class Game {
     if (dx !== 0 || dy !== 0) this.cam.pan(dx, dy);
   }
 
+  private onRestart(): void {
+    this.destroy();
+    startGame(this.settings.faction, this.settings.diff);
+  }
+
+  private onQuit(): void {
+    this.destroy();
+    document.getElementById('app')?.classList.add('hidden');
+    document.getElementById('menu')?.classList.remove('hidden');
+  }
+
   private frame = (now: number): void => {
+    if (!this.running) return;
     const dtMs = Math.min(120, now - this.lastFrame);
     this.lastFrame = now;
 
@@ -595,6 +750,8 @@ class Game {
       if (!this.world.get(id)) this.view.selection.delete(id);
     }
 
+    this.updateAlarm();
+
     const alpha = Math.max(0, Math.min(1, this.accumulator / TICK_MS));
     this.renderer.render(this.ctx, this.cam, this.view, alpha, now);
     this.minimap.render(this.miniCtx, this.cam, PID);
@@ -606,21 +763,26 @@ class Game {
 
 // --- boot -------------------------------------------------------------------
 
+/** The live match, so Restart can tear the old one down cleanly. */
+let current: Game | null = null;
+
+function startGame(playerFaction: FactionId, diff: AiDifficulty): void {
+  const enemyFaction: FactionId = playerFaction === 'concord' ? 'tessellate' : 'concord';
+  const seed = (Math.random() * 0xffffffff) >>> 0;
+  document.getElementById('menu')?.classList.add('hidden');
+  document.getElementById('app')?.classList.remove('hidden');
+  current?.destroy();
+  current = new Game(seed, playerFaction, enemyFaction, diff);
+}
+
 function boot(): void {
-  const menu = document.getElementById('menu');
   const startBtn = document.getElementById('start') as HTMLButtonElement | null;
   const factionSel = document.getElementById('faction') as HTMLSelectElement | null;
   const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;
-  if (!menu || !startBtn || !factionSel || !diffSel) return;
+  if (!startBtn || !factionSel || !diffSel) return;
 
   startBtn.addEventListener('click', () => {
-    const playerFaction = factionSel.value as FactionId;
-    const enemyFaction: FactionId = playerFaction === 'concord' ? 'tessellate' : 'concord';
-    const diff = diffSel.value as AiDifficulty;
-    const seed = (Math.random() * 0xffffffff) >>> 0;
-    menu.classList.add('hidden');
-    document.getElementById('app')?.classList.remove('hidden');
-    new Game(seed, playerFaction, enemyFaction, diff);
+    startGame(factionSel.value as FactionId, diffSel.value as AiDifficulty);
   });
 }
 

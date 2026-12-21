@@ -235,7 +235,7 @@ const CONCORD_BUILDINGS: BuildingDef[] = [
     produces: [],
     requires: null,
     attack: null,
-    hotkey: 'H',
+    hotkey: 'E',
     blurb: 'Grants 8 supply.',
   },
   {
@@ -279,7 +279,7 @@ const CONCORD_BUILDINGS: BuildingDef[] = [
     produces: ['warden'],
     requires: 'forge',
     attack: null,
-    hotkey: 'A',
+    hotkey: 'C',
     blurb: 'Trains wardens. Requires a Forge.',
   },
   {
@@ -459,7 +459,7 @@ const TESSELLATE_BUILDINGS: BuildingDef[] = [
     produces: [],
     requires: null,
     attack: null,
-    hotkey: 'H',
+    hotkey: 'E',
     blurb: 'Grants 8 supply.',
   },
   {
@@ -503,7 +503,7 @@ const TESSELLATE_BUILDINGS: BuildingDef[] = [
     produces: ['obelisk'],
     requires: 'crucible',
     attack: null,
-    hotkey: 'A',
+    hotkey: 'C',
     blurb: 'Grows obelisks. Requires a Crucible.',
   },
   {

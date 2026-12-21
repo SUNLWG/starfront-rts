@@ -8,7 +8,7 @@ import { AiController } from '../src/sim/ai';
 import { stepWorld } from '../src/sim/step';
 import { EKind } from '../src/sim/types';
 import { canPlaceBuilding, enqueueUnit } from '../src/sim/production';
-import { FACTIONS } from '../src/sim/defs';
+import { BUILDING_DEFS, FACTIONS, buildingDef, unitDef } from '../src/sim/defs';
 
 describe('Rng', () => {
   it('is deterministic for a given seed', () => {
@@ -278,5 +278,46 @@ describe('production rules', () => {
     enqueueUnit(w, hq, 'drone');
     for (let i = 0; i < 400; i++) stepWorld(w, []);
     expect(w.countOwned(1, 'drone')).toBe(before + 1);
+  });
+});
+
+describe('hotkeys', () => {
+  // The order buttons a worker or soldier always shows.
+  const ORDER_KEYS = new Set(['A', 'S', 'H']);
+
+  it('no build-menu key collides with an order key', () => {
+    // Command lookup takes the first match, so a collision silently makes the
+    // second binding unreachable from the keyboard.
+    for (const faction of Object.values(FACTIONS)) {
+      for (const id of faction.buildMenu) {
+        const def = buildingDef(id);
+        expect(
+          ORDER_KEYS.has(def.hotkey),
+          `${def.name} uses order key ${def.hotkey}`,
+        ).toBe(false);
+      }
+    }
+  });
+
+  it('build-menu keys are unique within a faction', () => {
+    for (const faction of Object.values(FACTIONS)) {
+      const keys = faction.buildMenu.map((id) => buildingDef(id).hotkey);
+      expect(new Set(keys).size, `${faction.name}: ${keys.join()}`).toBe(keys.length);
+    }
+  });
+
+  it('no structure trains two units on the same key', () => {
+    for (const b of Object.values(BUILDING_DEFS)) {
+      const keys = b.produces.map((u) => unitDef(u).hotkey);
+      expect(new Set(keys).size, `${b.name}: ${keys.join()}`).toBe(keys.length);
+    }
+  });
+
+  it('every build-menu entry belongs to its own faction', () => {
+    for (const faction of Object.values(FACTIONS)) {
+      for (const id of faction.buildMenu) {
+        expect(buildingDef(id).faction).toBe(faction.id);
+      }
+    }
   });
 });

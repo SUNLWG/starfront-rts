@@ -120,6 +120,9 @@ export class Renderer {
   private fogCanvas: HTMLCanvasElement;
   private fogCtx: CanvasRenderingContext2D | null;
   private fogImage: ImageData | null;
+  /** Ping-pong buffers for the fog blur, allocated on first use. */
+  private fogA: Float32Array | null = null;
+  private fogB: Float32Array | null = null;
 
   constructor(private world: World, seed: number) {
     this.terrain = buildTerrainCanvas(world.grid, seed);
@@ -438,14 +441,50 @@ export class Renderer {
     const w = this.world;
     const fog = w.players[pid].fog;
     const data = this.fogImage.data;
+    const gw = w.grid.w;
+    const gh = w.grid.h;
+
+    if (!this.fogA || !this.fogB) {
+      this.fogA = new Float32Array(gw * gh);
+      this.fogB = new Float32Array(gw * gh);
+    }
+    const a = this.fogA;
+    const b = this.fogB;
 
     for (let i = 0; i < fog.length; i++) {
+      const v = fog[i];
+      a[i] = v === FOG_VISIBLE ? 0 : v === FOG_EXPLORED ? 128 : 242;
+    }
+
+    // Two separable 3-tap box passes ≈ a Gaussian. Bilinear upscaling alone
+    // leaves hard tile edges because neighbouring tiles share one flat value;
+    // blurring the alpha first is what actually makes the fog read as fog.
+    for (let pass = 0; pass < 2; pass++) {
+      for (let y = 0; y < gh; y++) {
+        const row = y * gw;
+        for (let x = 0; x < gw; x++) {
+          const l = a[row + (x > 0 ? x - 1 : 0)];
+          const c = a[row + x];
+          const r = a[row + (x < gw - 1 ? x + 1 : gw - 1)];
+          b[row + x] = (l + c + c + r) * 0.25;
+        }
+      }
+      for (let x = 0; x < gw; x++) {
+        for (let y = 0; y < gh; y++) {
+          const u = b[(y > 0 ? y - 1 : 0) * gw + x];
+          const c = b[y * gw + x];
+          const d = b[(y < gh - 1 ? y + 1 : gh - 1) * gw + x];
+          a[y * gw + x] = (u + c + c + d) * 0.25;
+        }
+      }
+    }
+
+    for (let i = 0; i < a.length; i++) {
       const o = i * 4;
       data[o] = 4;
       data[o + 1] = 6;
       data[o + 2] = 10;
-      const v = fog[i];
-      data[o + 3] = v === FOG_VISIBLE ? 0 : v === FOG_EXPLORED ? 128 : 242;
+      data[o + 3] = a[i] | 0;
     }
     this.fogCtx.putImageData(this.fogImage, 0, 0);
 

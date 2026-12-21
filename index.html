@@ -37,19 +37,87 @@
         <b>Mine</b> scrap and lumen with workers, <b>build</b> a base, <b>raise an army</b>, and
         level the enemy headquarters.<br />
         <kbd>Left-drag</kbd> select &middot; <kbd>Right-click</kbd> move, attack, mine or build
-        &middot; <kbd>WASD</kbd> pan &middot; <kbd>Wheel</kbd> zoom &middot;
-        <kbd>A</kbd> attack-move &middot; <kbd>S</kbd> stop &middot; <kbd>H</kbd> hold &middot;
-        <kbd>Ctrl</kbd>+<kbd>1-9</kbd> set group &middot; <kbd>F2</kbd> select army &middot;
-        <kbd>`</kbd> idle worker &middot; <kbd>Space</kbd> pause
+        &middot; <kbd>Arrows</kbd> or <kbd>middle-drag</kbd> pan &middot; <kbd>Wheel</kbd> zoom
+        &middot; <kbd>A</kbd> attack-move &middot; <kbd>S</kbd> stop &middot; <kbd>H</kbd> hold
+        &middot; <kbd>F2</kbd> army &middot; <kbd>`</kbd> idle worker &middot;
+        <kbd>Space</kbd> pause &middot; <kbd>F1</kbd> full controls
       </p>
     </div>
 
     <div id="app" class="hidden">
       <div id="stage">
         <canvas id="game"></canvas>
+        <div id="topleft">
+          <button id="btn-menu" title="Menu (Esc)" aria-label="Menu">&#9776;</button>
+          <button id="btn-help" title="Controls (F1)" aria-label="Controls">?</button>
+        </div>
         <div id="resourcebar"></div>
         <div id="notices"></div>
+        <div id="gamemenu" class="hidden">
+          <div class="gm-panel">
+            <h2>Paused</h2>
+            <button id="gm-resume" class="gm-primary">Resume</button>
+            <button id="gm-help">Controls</button>
+            <button id="gm-restart">Restart match</button>
+            <button id="gm-quit">Quit to title</button>
+          </div>
+        </div>
+        <div id="alarm"></div>
         <div id="banner" class="hidden"></div>
+        <div id="help" class="hidden">
+          <div class="help-card">
+            <h2>Controls</h2>
+            <div class="help-cols">
+              <section>
+                <h3>Camera</h3>
+                <dl>
+                  <dt><kbd>&larr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd></dt><dd>Pan</dd>
+                  <dt><kbd>Middle-drag</kbd></dt><dd>Pan by grabbing the map</dd>
+                  <dt>Screen edge</dt><dd>Pan</dd>
+                  <dt><kbd>Wheel</kbd></dt><dd>Zoom</dd>
+                  <dt>Minimap</dt><dd>Click or drag to jump</dd>
+                </dl>
+              </section>
+              <section>
+                <h3>Selecting</h3>
+                <dl>
+                  <dt><kbd>Left-drag</kbd></dt><dd>Box-select (prefers fighters)</dd>
+                  <dt><kbd>Double-click</kbd></dt><dd>All visible of that type</dd>
+                  <dt><kbd>Shift</kbd>+click</dt><dd>Add / remove</dd>
+                  <dt><kbd>Ctrl</kbd>+<kbd>1</kbd>&ndash;<kbd>9</kbd></dt><dd>Set control group</dd>
+                  <dt><kbd>1</kbd>&ndash;<kbd>9</kbd></dt><dd>Recall group</dd>
+                  <dt><kbd>F2</kbd></dt><dd>Select whole army</dd>
+                  <dt><kbd>`</kbd></dt><dd>Jump to idle worker</dd>
+                </dl>
+              </section>
+              <section>
+                <h3>Orders</h3>
+                <dl>
+                  <dt><kbd>Right-click</kbd></dt><dd>Move, attack, mine, or assist</dd>
+                  <dt><kbd>A</kbd></dt><dd>Attack-move, then right-click</dd>
+                  <dt><kbd>S</kbd></dt><dd>Stop</dd>
+                  <dt><kbd>H</kbd></dt><dd>Hold position</dd>
+                  <dt>Right-click</dt><dd>With a structure selected, sets rally</dd>
+                </dl>
+              </section>
+              <section>
+                <h3>Building &amp; training</h3>
+                <dl>
+                  <dt><kbd>E</kbd></dt><dd>Supply structure</dd>
+                  <dt><kbd>F</kbd></dt><dd>Military structure</dd>
+                  <dt><kbd>C</kbd></dt><dd>Tech structure</dd>
+                  <dt><kbd>B</kbd></dt><dd>Defensive turret</dd>
+                  <dt><kbd>Q</kbd> <kbd>W</kbd></dt><dd>Train, with a structure selected</dd>
+                  <dt><kbd>Esc</kbd></dt><dd>Cancel placement / clear selection</dd>
+                </dl>
+              </section>
+            </div>
+            <p class="help-foot">
+              <kbd>Space</kbd> pause &middot; <kbd>F1</kbd> or <kbd>?</kbd> toggle this panel
+            </p>
+            <button id="help-close">Close</button>
+          </div>
+        </div>
       </div>
       <div id="bottombar">
         <canvas id="minimap" width="340" height="340"></canvas>

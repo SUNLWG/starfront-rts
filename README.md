@@ -40,10 +40,13 @@ npm run preview
 | `Double-click` | Select every visible unit of that type |
 | `Right-click` | Contextual order — move, attack, mine, assist construction |
 | `Shift` + click | Add to / remove from selection |
-| `WASD` / arrows / screen edge | Pan the camera |
+| Arrows / middle-drag / screen edge | Pan the camera |
 | `Mouse wheel` | Zoom |
 | `A` | Attack-move (then right-click a destination) |
 | `S` | Stop · `H` Hold position |
+| `E` `F` `C` `B` | Build supply / military / tech / turret |
+| `Q` `W` | Train, with a structure selected |
+| `F1` or `?` | Full control reference, in game |
 | `Ctrl` + `1`–`9` | Assign control group |
 | `1`–`9` | Recall control group |
 | `F2` | Select whole army |

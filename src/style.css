@@ -376,3 +376,196 @@ button {
   #minimap { width: 128px; height: 128px; }
   #bottombar { min-height: 150px; }
 }
+
+/* ---------------------------------------------------------------- help --- */
+
+#help {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  background: rgba(5, 8, 12, 0.82);
+  backdrop-filter: blur(4px);
+  z-index: 20;
+  padding: 1.5rem;
+  overflow: auto;
+}
+
+.help-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1.5rem 1.75rem;
+  max-width: min(880px, 92vw);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.help-card h2 {
+  margin: 0 0 1.1rem;
+  font-size: 1.25rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.help-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1.1rem 2rem;
+}
+
+.help-card h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--lumen);
+}
+
+.help-card dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.34rem 0.75rem;
+  align-items: baseline;
+}
+
+.help-card dt { white-space: nowrap; }
+.help-card dd { margin: 0; color: var(--muted); font-size: 0.82rem; }
+
+.help-card kbd {
+  font-family: var(--mono);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 0.08rem 0.38rem;
+  font-size: 0.74rem;
+  color: var(--text);
+  margin-right: 2px;
+}
+
+.help-foot {
+  margin: 1.2rem 0 0;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+#help-close {
+  margin-top: 0.9rem;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 0.5rem 1.3rem;
+  font-size: 0.82rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+#help-close:hover { border-color: var(--good); }
+
+/* A pulsing red vignette when something is attacking your base. */
+#alarm {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 5;
+  box-shadow: inset 0 0 120px 10px rgba(239, 95, 82, 0.55);
+  transition: opacity 240ms ease-out;
+}
+
+#alarm.on { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  #alarm { transition: none; }
+}
+
+/* ------------------------------------------------------- in-game chrome -- */
+
+#topleft {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.6rem;
+  display: flex;
+  gap: 0.35rem;
+  z-index: 6;
+}
+
+#topleft button {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: rgba(20, 26, 36, 0.9);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1;
+  display: grid;
+  place-content: center;
+}
+
+#topleft button:hover { border-color: var(--good); background: var(--panel-2); }
+#topleft button:focus-visible { outline: 2px solid var(--lumen); outline-offset: 2px; }
+
+/* Notices sit below the buttons rather than under them. */
+#notices { top: 3.1rem; }
+
+#gamemenu {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  background: rgba(5, 8, 12, 0.8);
+  backdrop-filter: blur(4px);
+  z-index: 25;
+}
+
+.gm-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1.5rem;
+  display: grid;
+  gap: 0.5rem;
+  min-width: 280px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.gm-panel h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.1rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--muted);
+}
+
+.gm-panel button {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 9px;
+  padding: 0.65rem 1rem;
+  font-size: 0.88rem;
+  letter-spacing: 0.06em;
+}
+
+.gm-panel button:hover { border-color: var(--good); background: #223042; }
+.gm-panel button:focus-visible { outline: 2px solid var(--lumen); outline-offset: 2px; }
+
+.gm-panel .gm-primary {
+  background: linear-gradient(180deg, #2f6f57 0%, #1d4f3c 100%);
+  border-color: #3f8e6f;
+  color: #eafff5;
+  font-weight: 650;
+}
+
+#gm-quit:hover { border-color: var(--bad); }
+
+/* The command card reads better pinned right on wide screens. */
+#bottombar { grid-template-columns: auto minmax(0, 1fr) auto; }
+#cmdcard { justify-content: end; }
