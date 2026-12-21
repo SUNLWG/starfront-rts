@@ -1,0 +1,307 @@
+import { TILE, worldToTile } from '../engine/grid';
+import { dist } from '../engine/math';
+import { FACTIONS, buildingDef, unitDef } from './defs';
+import { EKind, TICK_RATE } from './types';
+import type { Entity, PlayerId } from './types';
+import { canPlaceBuilding, enqueueUnit, placeBuilding } from './production';
+import { setMoveTarget } from './units';
+import type { World } from './world';
+
+/** The AI re-evaluates twice a second; it does not need per-tick reflexes. */
+export const AI_INTERVAL = 15;
+
+export type AiDifficulty = 'cadet' | 'veteran' | 'warlord';
+
+interface DifficultyProfile {
+  workerTarget: number;
+  /** Army supply the AI banks before committing to an attack. */
+  firstPushSupply: number;
+  pushGrowth: number;
+  maxProductionBuildings: number;
+  turrets: number;
+  /** Multiplier on how aggressively it expands its economy. */
+  tempo: number;
+}
+
+const PROFILES: Record<AiDifficulty, DifficultyProfile> = {
+  cadet: {
+    workerTarget: 10,
+    firstPushSupply: 14,
+    pushGrowth: 8,
+    maxProductionBuildings: 1,
+    turrets: 0,
+    tempo: 0.8,
+  },
+  veteran: {
+    workerTarget: 16,
+    firstPushSupply: 20,
+    pushGrowth: 10,
+    maxProductionBuildings: 2,
+    turrets: 2,
+    tempo: 1,
+  },
+  warlord: {
+    workerTarget: 22,
+    firstPushSupply: 26,
+    pushGrowth: 12,
+    maxProductionBuildings: 3,
+    turrets: 3,
+    tempo: 1.25,
+  },
+};
+
+export class AiController {
+  readonly pid: PlayerId;
+  private readonly profile: DifficultyProfile;
+  private nextPushSupply: number;
+  private attacking = false;
+  private lastPlaceTick = -999;
+  /** Rotating staging point so pushes do not always take the same lane. */
+  private pushIndex = 0;
+
+  constructor(pid: PlayerId, difficulty: AiDifficulty) {
+    this.pid = pid;
+    this.profile = PROFILES[difficulty];
+    this.nextPushSupply = this.profile.firstPushSupply;
+  }
+
+  update(w: World): void {
+    const me = w.players[this.pid];
+    if (me.defeated || w.winner !== 0) return;
+
+    const info = FACTIONS[me.faction];
+    const myUnits: Entity[] = [];
+    const myBuildings: Entity[] = [];
+    let workers = 0;
+    let armySupply = 0;
+    let idleWorkers: Entity[] = [];
+
+    for (const e of w.entities) {
+      if (!e.alive || e.owner !== this.pid) continue;
+      if (e.kind === EKind.Unit) {
+        myUnits.push(e);
+        const def = unitDef(e.defId);
+        if (def.worker) {
+          workers++;
+          if (e.order.kind === 'idle') idleWorkers.push(e);
+        } else {
+          armySupply += def.supply;
+        }
+      } else if (e.kind === EKind.Building) {
+        myBuildings.push(e);
+      }
+    }
+
+    this.manageEconomy(w, info, myBuildings, workers);
+    this.manageConstruction(w, info, myBuildings, idleWorkers);
+    this.manageArmyProduction(w, info, myBuildings);
+    this.manageAggression(w, myUnits, armySupply);
+    this.defendHome(w, myUnits, myBuildings);
+  }
+
+  // -- economy -------------------------------------------------------------
+
+  private manageEconomy(
+    w: World,
+    info: (typeof FACTIONS)[keyof typeof FACTIONS],
+    buildings: Entity[],
+    workers: number,
+  ): void {
+    const hq = buildings.find((b) => b.defId === info.hq && !b.underConstruction);
+    if (!hq) return;
+    const target = Math.round(this.profile.workerTarget * this.profile.tempo);
+    if (workers < target && hq.queue.length < 2) {
+      enqueueUnit(w, hq, info.worker);
+    }
+  }
+
+  /**
+   * Decides what structure to add next and hands the job to an idle worker,
+   * pulling one off mining if everybody is busy.
+   */
+  private manageConstruction(
+    w: World,
+    info: (typeof FACTIONS)[keyof typeof FACTIONS],
+    buildings: Entity[],
+    idleWorkers: Entity[],
+  ): void {
+    if (w.tick - this.lastPlaceTick < TICK_RATE * 2) return;
+
+    const me = w.players[this.pid];
+    const built = (id: string) => buildings.filter((b) => b.defId === id).length;
+    const supplyHeadroom = me.supplyCap - me.supplyUsed;
+
+    let want: string | null = null;
+    if (supplyHeadroom <= 4 && me.supplyCap < 120) {
+      want = info.supplyBuilding;
+    } else if (built(info.buildMenu[1]) === 0) {
+      want = info.buildMenu[1]; // forge / crucible
+    } else if (
+      built(info.buildMenu[1]) < this.profile.maxProductionBuildings &&
+      me.scrap > 320
+    ) {
+      want = info.buildMenu[1];
+    } else if (built(info.buildMenu[2]) === 0 && me.scrap > 240 && me.lumen > 90) {
+      want = info.buildMenu[2]; // arsenal / conflux
+    } else if (built(info.buildMenu[3]) < this.profile.turrets && me.scrap > 260) {
+      want = info.buildMenu[3]; // bulwark / spike
+    } else if (supplyHeadroom <= 10 && me.supplyCap < 120) {
+      want = info.supplyBuilding;
+    }
+
+    if (!want) return;
+    const def = buildingDef(want);
+    if (!w.canAfford(this.pid, def.costScrap, def.costLumen)) return;
+    if (def.requires && !w.hasCompleted(this.pid, def.requires)) return;
+
+    const hq = buildings.find((b) => b.defId === info.hq);
+    if (!hq) return;
+
+    const spot = this.findSpot(w, want, hq, def.tilesW, def.tilesH);
+    if (!spot) return;
+
+    let worker = idleWorkers[0];
+    if (!worker) {
+      // Borrow the miner closest to the site.
+      let best: Entity | null = null;
+      let bestD = Infinity;
+      for (const e of w.entities) {
+        if (!e.alive || e.owner !== this.pid || e.kind !== EKind.Unit) continue;
+        if (!unitDef(e.defId).worker) continue;
+        if (e.order.kind === 'build') continue;
+        const d = dist(e.x, e.y, spot.tx * TILE, spot.ty * TILE);
+        if (d < bestD) {
+          bestD = d;
+          best = e;
+        }
+      }
+      if (!best) return;
+      worker = best;
+    }
+
+    const site = placeBuilding(w, this.pid, want, spot.tx, spot.ty, [worker], false);
+    if (site) this.lastPlaceTick = w.tick;
+  }
+
+  /** Spirals outward from the HQ looking for a legal footprint. */
+  private findSpot(
+    w: World,
+    defId: string,
+    hq: Entity,
+    tw: number,
+    th: number,
+  ): { tx: number; ty: number } | null {
+    const isTurret = buildingDef(defId).attack !== null;
+    const baseX = worldToTile(hq.x);
+    const baseY = worldToTile(hq.y);
+    // Turrets go forward, toward the enemy; everything else hugs the base.
+    const enemy = w.players[this.pid === 1 ? 2 : 1];
+    const towardX = isTurret ? Math.sign(enemy.startX - hq.x) : 0;
+    const towardY = isTurret ? Math.sign(enemy.startY - hq.y) : 0;
+    const originX = baseX + towardX * 6;
+    const originY = baseY + towardY * 6;
+
+    for (let r = 3; r <= 16; r++) {
+      for (let a = 0; a < 24; a++) {
+        const ang = (a / 24) * Math.PI * 2 + r * 0.4;
+        const tx = Math.round(originX + Math.cos(ang) * r) - (tw >> 1);
+        const ty = Math.round(originY + Math.sin(ang) * r) - (th >> 1);
+        if (!w.grid.inBounds(tx, ty) || !w.grid.inBounds(tx + tw, ty + th)) continue;
+        // Leave a lane around the footprint so the base does not self-wall.
+        if (!w.grid.canPlace(tx - 1, ty - 1, tw + 2, th + 2)) continue;
+        if (canPlaceBuilding(w, this.pid, defId, tx, ty, false).ok) return { tx, ty };
+      }
+    }
+    return null;
+  }
+
+  // -- army ----------------------------------------------------------------
+
+  private manageArmyProduction(
+    w: World,
+    info: (typeof FACTIONS)[keyof typeof FACTIONS],
+    buildings: Entity[],
+  ): void {
+    const me = w.players[this.pid];
+    for (const b of buildings) {
+      if (b.underConstruction) continue;
+      const def = buildingDef(b.defId);
+      if (def.isHQ || def.produces.length === 0) continue;
+      if (b.queue.length >= 2) continue;
+
+      // Prefer the expensive unit when the bank allows it, otherwise spam line
+      // infantry so the AI is never sitting on idle production.
+      const options = [...def.produces].sort(
+        (a, c) => unitDef(c).costScrap - unitDef(a).costScrap,
+      );
+      for (const id of options) {
+        const u = unitDef(id);
+        const rich = me.scrap > u.costScrap * 2 && me.lumen >= u.costLumen;
+        if (!rich && id !== options[options.length - 1]) continue;
+        if (enqueueUnit(w, b, id).ok) break;
+      }
+    }
+  }
+
+  private manageAggression(w: World, units: Entity[], armySupply: number): void {
+    const army = units.filter((e) => !unitDef(e.defId).worker);
+
+    if (!this.attacking && armySupply >= this.nextPushSupply) {
+      this.attacking = true;
+      const enemy = w.players[this.pid === 1 ? 2 : 1];
+      const stagger = this.pushIndex++ % 3;
+      const jitterX = (stagger - 1) * TILE * 6;
+      const jitterY = (1 - stagger) * TILE * 6;
+      for (const u of army) {
+        u.order.kind = 'attackMove';
+        u.order.targetId = -1;
+        setMoveTarget(w, u, enemy.startX + jitterX, enemy.startY + jitterY);
+      }
+      w.notice('Enemy forces on the move', this.pid);
+    }
+
+    if (this.attacking) {
+      // The push ends when the army is spent; then rebuild to a bigger one.
+      if (army.length === 0) {
+        this.attacking = false;
+        this.nextPushSupply += this.profile.pushGrowth;
+      } else {
+        // Keep stragglers moving.
+        const enemy = w.players[this.pid === 1 ? 2 : 1];
+        for (const u of army) {
+          if (u.order.kind === 'idle') {
+            u.order.kind = 'attackMove';
+            setMoveTarget(w, u, enemy.startX, enemy.startY);
+          }
+        }
+      }
+    }
+  }
+
+  /** Pulls idle defenders onto anything shooting at the base. */
+  private defendHome(w: World, units: Entity[], buildings: Entity[]): void {
+    const hq = buildings.find((b) => buildingDef(b.defId).isHQ);
+    if (!hq) return;
+
+    let threat: Entity | null = null;
+    for (const e of w.entities) {
+      if (!e.alive || e.owner === this.pid || e.owner === 0) continue;
+      if (e.kind === EKind.Resource) continue;
+      if (dist(e.x, e.y, hq.x, hq.y) < TILE * 16) {
+        threat = e;
+        break;
+      }
+    }
+    if (!threat) return;
+
+    for (const u of units) {
+      const def = unitDef(u.defId);
+      if (def.worker) continue;
+      if (this.attacking && dist(u.x, u.y, hq.x, hq.y) > TILE * 24) continue;
+      if (u.order.kind === 'attack') continue;
+      u.order.kind = 'attackMove';
+      u.order.targetId = -1;
+      setMoveTarget(w, u, threat.x, threat.y);
+    }
+  }
+}

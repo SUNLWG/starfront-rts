@@ -1,0 +1,420 @@
+import { Grid, TILE, tileCenter, worldToTile } from '../engine/grid';
+import { PathFinder } from '../engine/pathfind';
+import { SpatialHash } from '../engine/spatial';
+import { Rng, dist } from '../engine/math';
+import {
+  BUILD_RATE_PER_WORKER,
+  FACTIONS,
+  LUMEN_VENT_AMOUNT,
+  SCRAP_FIELD_AMOUNT,
+  STARTING_LUMEN,
+  STARTING_SCRAP,
+  buildingDef,
+  isUnitDef,
+  unitDef,
+} from './defs';
+import type { BuildingDef, UnitDef } from './defs';
+import {
+  EKind,
+  SUPPLY_CAP_MAX,
+  idleOrder,
+} from './types';
+import type {
+  Effect,
+  Entity,
+  FactionId,
+  Owner,
+  Player,
+  PlayerId,
+  Projectile,
+  ResourceKind,
+} from './types';
+
+export interface WorldOptions {
+  grid: Grid;
+  seed: number;
+  factions: Record<PlayerId, FactionId>;
+  aiPlayers: PlayerId[];
+}
+
+export class World {
+  readonly grid: Grid;
+  readonly rng: Rng;
+  readonly pf: PathFinder;
+  readonly spatial: SpatialHash;
+
+  readonly entities: Entity[] = [];
+  readonly byId = new Map<number, Entity>();
+  readonly projectiles: Projectile[] = [];
+  readonly effects: Effect[] = [];
+  readonly players: Record<PlayerId, Player>;
+
+  tick = 0;
+  /** 0 while the match is live, otherwise the winning player. */
+  winner: 0 | PlayerId = 0;
+  /** Short, human-readable notices for the HUD ticker. */
+  readonly notices: { text: string; tick: number; player: Owner }[] = [];
+
+  private nextId = 1;
+  private scratch: number[] = [];
+
+  constructor(opts: WorldOptions) {
+    this.grid = opts.grid;
+    this.rng = new Rng(opts.seed);
+    this.pf = new PathFinder(opts.grid.w, opts.grid.h);
+    this.spatial = new SpatialHash(opts.grid.worldW, opts.grid.worldH, TILE * 3);
+
+    const mk = (id: PlayerId): Player => ({
+      id,
+      faction: opts.factions[id],
+      isAI: opts.aiPlayers.includes(id),
+      defeated: false,
+      scrap: STARTING_SCRAP,
+      lumen: STARTING_LUMEN,
+      supplyUsed: 0,
+      supplyCap: 0,
+      fog: new Uint8Array(opts.grid.w * opts.grid.h),
+      scrapMined: 0,
+      lumenMined: 0,
+      unitsBuilt: 0,
+      unitsLost: 0,
+      startX: 0,
+      startY: 0,
+    });
+    this.players = { 1: mk(1), 2: mk(2) };
+  }
+
+  // -- entity lifecycle ----------------------------------------------------
+
+  private baseEntity(kind: EKind, defId: string, owner: Owner, x: number, y: number): Entity {
+    const e: Entity = {
+      id: this.nextId++,
+      alive: true,
+      kind,
+      defId,
+      owner,
+      x,
+      y,
+      px: x,
+      py: y,
+      radius: 8,
+      facing: 0,
+      hp: 1,
+      maxHp: 1,
+      order: idleOrder(),
+      path: [],
+      pathIdx: 0,
+      repathCd: 0,
+      stuckTicks: 0,
+      attackCd: 0,
+      harvestTimer: 0,
+      cargo: 0,
+      cargoKind: null,
+      nodeId: -1,
+      depotId: -1,
+      underConstruction: false,
+      buildProgress: 1,
+      buildRemaining: 0,
+      buildTotal: 0,
+      queue: [],
+      rallyX: x,
+      rallyY: y,
+      tileX: 0,
+      tileY: 0,
+      tileW: 0,
+      tileH: 0,
+      amount: 0,
+      resKind: 'scrap',
+    };
+    this.entities.push(e);
+    this.byId.set(e.id, e);
+    return e;
+  }
+
+  spawnUnit(defId: string, owner: PlayerId, x: number, y: number): Entity {
+    const def = unitDef(defId);
+    const e = this.baseEntity(EKind.Unit, defId, owner, x, y);
+    e.hp = def.hp;
+    e.maxHp = def.hp;
+    e.radius = def.radius;
+    e.facing = this.rng.range(0, Math.PI * 2);
+    this.players[owner].unitsBuilt++;
+    return e;
+  }
+
+  /**
+   * Places a structure. `complete` spawns it finished (used for starting
+   * bases); otherwise it begins as a foundation that workers must finish.
+   */
+  spawnBuilding(
+    defId: string,
+    owner: PlayerId,
+    tileX: number,
+    tileY: number,
+    complete: boolean,
+  ): Entity {
+    const def = buildingDef(defId);
+    const cx = tileX * TILE + (def.tilesW * TILE) / 2;
+    const cy = tileY * TILE + (def.tilesH * TILE) / 2;
+    const e = this.baseEntity(EKind.Building, defId, owner, cx, cy);
+    e.maxHp = def.hp;
+    e.radius = (Math.max(def.tilesW, def.tilesH) * TILE) / 2;
+    e.tileX = tileX;
+    e.tileY = tileY;
+    e.tileW = def.tilesW;
+    e.tileH = def.tilesH;
+    e.underConstruction = !complete;
+    e.buildProgress = complete ? 1 : 0;
+    e.buildTotal = def.buildTime;
+    e.buildRemaining = complete ? 0 : def.buildTime;
+    // Foundations start at a sliver of health and heal in as they are built.
+    e.hp = complete ? def.hp : Math.max(1, Math.round(def.hp * 0.08));
+    e.rallyX = cx;
+    e.rallyY = cy + def.tilesH * TILE * 0.8;
+    this.grid.setBlocked(tileX, tileY, def.tilesW, def.tilesH, true);
+    return e;
+  }
+
+  spawnResource(kind: ResourceKind, tileX: number, tileY: number): Entity {
+    const cx = tileCenter(tileX);
+    const cy = tileCenter(tileY);
+    const e = this.baseEntity(EKind.Resource, kind === 'scrap' ? 'scrapField' : 'lumenVent', 0, cx, cy);
+    e.resKind = kind;
+    e.amount = kind === 'scrap' ? SCRAP_FIELD_AMOUNT : LUMEN_VENT_AMOUNT;
+    e.maxHp = e.amount;
+    e.hp = e.amount;
+    e.radius = kind === 'scrap' ? 11 : 12;
+    e.tileX = tileX;
+    e.tileY = tileY;
+    e.tileW = 1;
+    e.tileH = 1;
+    // Resource fields block construction but units can walk over them.
+    return e;
+  }
+
+  get(id: number): Entity | undefined {
+    const e = this.byId.get(id);
+    return e && e.alive ? e : undefined;
+  }
+
+  notice(text: string, player: Owner): void {
+    this.notices.push({ text, tick: this.tick, player });
+    if (this.notices.length > 40) this.notices.shift();
+  }
+
+  // -- queries -------------------------------------------------------------
+
+  unitDefOf(e: Entity): UnitDef | null {
+    return e.kind === EKind.Unit ? unitDef(e.defId) : null;
+  }
+
+  buildingDefOf(e: Entity): BuildingDef | null {
+    return e.kind === EKind.Building ? buildingDef(e.defId) : null;
+  }
+
+  /** Edge-to-edge distance; negative when the two shapes overlap. */
+  edgeDist(a: Entity, b: Entity): number {
+    return dist(a.x, a.y, b.x, b.y) - a.radius - b.radius;
+  }
+
+  sightOf(e: Entity): number {
+    if (e.kind === EKind.Unit) return unitDef(e.defId).sight;
+    if (e.kind === EKind.Building) return buildingDef(e.defId).sight;
+    return 0;
+  }
+
+  /** Ids within `radius` world units of a point. Reuses a shared buffer. */
+  near(x: number, y: number, radius: number): number[] {
+    return this.spatial.query(x, y, radius, this.scratch);
+  }
+
+  nearestDropOff(owner: PlayerId, x: number, y: number): Entity | null {
+    let best: Entity | null = null;
+    let bestD = Infinity;
+    for (const e of this.entities) {
+      if (!e.alive || e.owner !== owner || e.kind !== EKind.Building) continue;
+      if (e.underConstruction) continue;
+      if (!buildingDef(e.defId).dropOff) continue;
+      const d = dist(e.x, e.y, x, y);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  hasCompleted(owner: PlayerId, defId: string): boolean {
+    for (const e of this.entities) {
+      if (e.alive && e.owner === owner && e.kind === EKind.Building && e.defId === defId && !e.underConstruction) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  countOwned(owner: PlayerId, defId: string, includeUnderConstruction = true): number {
+    let n = 0;
+    for (const e of this.entities) {
+      if (!e.alive || e.owner !== owner || e.defId !== defId) continue;
+      if (!includeUnderConstruction && e.underConstruction) continue;
+      n++;
+    }
+    return n;
+  }
+
+  factionOf(owner: PlayerId) {
+    return FACTIONS[this.players[owner].faction];
+  }
+
+  // -- resources -----------------------------------------------------------
+
+  canAfford(owner: PlayerId, scrap: number, lumen: number): boolean {
+    const p = this.players[owner];
+    return p.scrap >= scrap && p.lumen >= lumen;
+  }
+
+  pay(owner: PlayerId, scrap: number, lumen: number): void {
+    const p = this.players[owner];
+    p.scrap -= scrap;
+    p.lumen -= lumen;
+  }
+
+  refund(owner: PlayerId, scrap: number, lumen: number): void {
+    const p = this.players[owner];
+    p.scrap += scrap;
+    p.lumen += lumen;
+  }
+
+  recomputeSupply(): void {
+    for (const pid of [1, 2] as PlayerId[]) {
+      const p = this.players[pid];
+      p.supplyUsed = 0;
+      p.supplyCap = 0;
+    }
+    for (const e of this.entities) {
+      if (!e.alive) continue;
+      if (e.kind === EKind.Unit && e.owner !== 0) {
+        this.players[e.owner].supplyUsed += unitDef(e.defId).supply;
+      } else if (e.kind === EKind.Building && e.owner !== 0 && !e.underConstruction) {
+        this.players[e.owner].supplyCap += buildingDef(e.defId).supplyAdd;
+      }
+    }
+    for (const pid of [1, 2] as PlayerId[]) {
+      const p = this.players[pid];
+      p.supplyCap = Math.min(p.supplyCap, SUPPLY_CAP_MAX);
+    }
+  }
+
+  // -- damage & death ------------------------------------------------------
+
+  damage(target: Entity, amount: number, _source: Owner): void {
+    if (!target.alive || target.kind === EKind.Resource) return;
+    const armor =
+      target.kind === EKind.Unit ? unitDef(target.defId).armor : buildingDef(target.defId).armor;
+    // Armour subtracts flat damage but never fully negates a hit.
+    const dealt = Math.max(1, amount - armor);
+    target.hp -= dealt;
+    if (target.hp <= 0) this.kill(target);
+  }
+
+  kill(e: Entity): void {
+    if (!e.alive) return;
+    e.alive = false;
+    e.hp = 0;
+
+    if (e.kind === EKind.Building) {
+      this.grid.setBlocked(e.tileX, e.tileY, e.tileW, e.tileH, false);
+      this.effects.push({
+        kind: 'collapse',
+        x: e.x,
+        y: e.y,
+        age: 0,
+        life: 36,
+        size: e.radius * 1.6,
+        color: '#ffb067',
+      });
+    } else if (e.kind === EKind.Unit) {
+      if (e.owner !== 0) this.players[e.owner].unitsLost++;
+      this.effects.push({
+        kind: 'explosion',
+        x: e.x,
+        y: e.y,
+        age: 0,
+        life: 18,
+        size: e.radius * 1.4,
+        color: '#ffd089',
+      });
+    }
+  }
+
+  /** Removes dead entities and finished projectiles/effects. */
+  compact(): void {
+    let w = 0;
+    for (let i = 0; i < this.entities.length; i++) {
+      const e = this.entities[i];
+      if (e.alive) {
+        this.entities[w++] = e;
+      } else {
+        this.byId.delete(e.id);
+      }
+    }
+    this.entities.length = w;
+
+    let pw = 0;
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      if (p.alive) this.projectiles[pw++] = p;
+    }
+    this.projectiles.length = pw;
+
+    let ew = 0;
+    for (let i = 0; i < this.effects.length; i++) {
+      const fx = this.effects[i];
+      if (fx.age < fx.life) this.effects[ew++] = fx;
+    }
+    this.effects.length = ew;
+  }
+
+  // -- construction --------------------------------------------------------
+
+  /** Advances a foundation. Returns true when it completes this tick. */
+  applyConstruction(site: Entity, workers: number): boolean {
+    if (!site.underConstruction) return false;
+    const work = workers * BUILD_RATE_PER_WORKER;
+    if (work <= 0) return false;
+    site.buildRemaining -= work;
+    const def = buildingDef(site.defId);
+    site.buildProgress = Math.max(0, Math.min(1, 1 - site.buildRemaining / site.buildTotal));
+    site.hp = Math.max(site.hp, Math.round(def.hp * (0.08 + 0.92 * site.buildProgress)));
+    if (site.buildRemaining <= 0) {
+      site.underConstruction = false;
+      site.buildRemaining = 0;
+      site.buildProgress = 1;
+      site.hp = def.hp;
+      return true;
+    }
+    return false;
+  }
+
+  /** Where a freshly produced unit should pop out of a structure. */
+  spawnPointFor(building: Entity): { x: number; y: number } {
+    const def = buildingDef(building.defId);
+    const halfW = (def.tilesW * TILE) / 2;
+    const halfH = (def.tilesH * TILE) / 2;
+    // Walk the ring just outside the footprint looking for open ground.
+    for (let r = 1; r <= 6; r++) {
+      for (let a = 0; a < 16; a++) {
+        const ang = (a / 16) * Math.PI * 2 + building.id * 0.37;
+        const x = building.x + Math.cos(ang) * (halfW + r * TILE * 0.6);
+        const y = building.y + Math.sin(ang) * (halfH + r * TILE * 0.6);
+        if (this.grid.passable(worldToTile(x), worldToTile(y))) return { x, y };
+      }
+    }
+    return { x: building.x, y: building.y + halfH + TILE };
+  }
+
+  isUnit(defId: string): boolean {
+    return isUnitDef(defId);
+  }
+}

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ashfall — Real-Time Strategy</title>
+    <meta
+      name="description"
+      content="Ashfall is an original browser real-time strategy game: two factions, fog of war, base building and a scripted AI opponent."
+    />
+  </head>
+  <body>
+    <div id="menu">
+      <h1>Ashfall</h1>
+      <p class="tag">An original real-time strategy game</p>
+
+      <div class="menu-card">
+        <div class="menu-row">
+          <label for="faction">Your faction</label>
+          <select id="faction">
+            <option value="concord">Vanguard Concord — sturdy, cheap, industrial</option>
+            <option value="tessellate">Tessellate — fast, fragile, crystalline</option>
+          </select>
+        </div>
+        <div class="menu-row">
+          <label for="difficulty">Opponent</label>
+          <select id="difficulty">
+            <option value="cadet">Cadet — slow expansion, small pushes</option>
+            <option value="veteran" selected>Veteran — steady economy, real attacks</option>
+            <option value="warlord">Warlord — fast tech, relentless waves</option>
+          </select>
+        </div>
+        <button id="start">Begin match</button>
+      </div>
+
+      <p class="howto">
+        <b>Mine</b> scrap and lumen with workers, <b>build</b> a base, <b>raise an army</b>, and
+        level the enemy headquarters.<br />
+        <kbd>Left-drag</kbd> select &middot; <kbd>Right-click</kbd> move, attack, mine or build
+        &middot; <kbd>WASD</kbd> pan &middot; <kbd>Wheel</kbd> zoom &middot;
+        <kbd>A</kbd> attack-move &middot; <kbd>S</kbd> stop &middot; <kbd>H</kbd> hold &middot;
+        <kbd>Ctrl</kbd>+<kbd>1-9</kbd> set group &middot; <kbd>F2</kbd> select army &middot;
+        <kbd>`</kbd> idle worker &middot; <kbd>Space</kbd> pause
+      </p>
+    </div>
+
+    <div id="app" class="hidden">
+      <div id="stage">
+        <canvas id="game"></canvas>
+        <div id="resourcebar"></div>
+        <div id="notices"></div>
+        <div id="banner" class="hidden"></div>
+      </div>
+      <div id="bottombar">
+        <canvas id="minimap" width="340" height="340"></canvas>
+        <div id="selinfo"></div>
+        <div id="cmdcard"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,358 @@
+import { FACTIONS, buildingDef, unitDef } from '../sim/defs';
+import type { BuildingDef, UnitDef } from '../sim/defs';
+import { EKind, TICK_RATE } from '../sim/types';
+import type { Entity, PlayerId } from '../sim/types';
+import type { World } from '../sim/world';
+
+export interface CommandButton {
+  key: string;
+  label: string;
+  sub: string;
+  costScrap: number;
+  costLumen: number;
+  enabled: boolean;
+  reason: string;
+  action: () => void;
+}
+
+export interface HudCallbacks {
+  onTrain: (building: Entity, unitId: string) => void;
+  onBeginPlace: (defId: string) => void;
+  onCancelQueue: (building: Entity, index: number) => void;
+  onCancelSite: (site: Entity) => void;
+  onStop: () => void;
+  onHold: () => void;
+  onAttackMove: () => void;
+}
+
+/** Everything the DOM HUD needs for one frame. */
+export class Hud {
+  private resEl: HTMLElement;
+  private selEl: HTMLElement;
+  private cmdEl: HTMLElement;
+  private noticeEl: HTMLElement;
+  private bannerEl: HTMLElement;
+
+  constructor(
+    private world: World,
+    private pid: PlayerId,
+    private cb: HudCallbacks,
+    root: Document = document,
+  ) {
+    this.resEl = must(root, 'resourcebar');
+    this.selEl = must(root, 'selinfo');
+    this.cmdEl = must(root, 'cmdcard');
+    this.noticeEl = must(root, 'notices');
+    this.bannerEl = must(root, 'banner');
+  }
+
+  update(selection: Set<number>, elapsedTicks: number): void {
+    this.renderResources(elapsedTicks);
+    const ents = [...selection]
+      .map((id) => this.world.get(id))
+      .filter((e): e is Entity => !!e);
+    this.renderSelection(ents);
+    this.renderCommands(ents);
+    this.renderNotices();
+    this.renderBanner();
+  }
+
+  private renderResources(elapsedTicks: number): void {
+    const p = this.world.players[this.pid];
+    const secs = Math.floor(elapsedTicks / TICK_RATE);
+    const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+    const ss = String(secs % 60).padStart(2, '0');
+    const over = p.supplyUsed >= p.supplyCap;
+
+    this.resEl.innerHTML = `
+      <span class="res res-scrap"><i></i>${p.scrap}</span>
+      <span class="res res-lumen"><i></i>${p.lumen}</span>
+      <span class="res res-supply${over ? ' warn' : ''}"><i></i>${p.supplyUsed}/${p.supplyCap}</span>
+      <span class="res res-clock">${mm}:${ss}</span>
+      <span class="res res-faction">${FACTIONS[p.faction].name}</span>
+    `;
+  }
+
+  private renderSelection(ents: Entity[]): void {
+    if (ents.length === 0) {
+      this.selEl.innerHTML = `<div class="sel-empty">Nothing selected</div>`;
+      return;
+    }
+
+    if (ents.length === 1) {
+      const e = ents[0];
+      if (e.kind === EKind.Building) {
+        const def = buildingDef(e.defId);
+        this.selEl.innerHTML = `
+          <div class="sel-title">${def.name}</div>
+          <div class="sel-role">${def.role}</div>
+          <div class="sel-hp">${Math.ceil(e.hp)} / ${def.hp} HP</div>
+          ${e.underConstruction ? `<div class="sel-note">Building ${Math.round(e.buildProgress * 100)}%</div>` : ''}
+          <div class="sel-blurb">${def.blurb}</div>
+          ${this.queueHtml(e)}
+        `;
+        this.wireQueue(e);
+      } else if (e.kind === EKind.Unit) {
+        const def = unitDef(e.defId);
+        this.selEl.innerHTML = `
+          <div class="sel-title">${def.name}</div>
+          <div class="sel-role">${def.role}</div>
+          <div class="sel-hp">${Math.ceil(e.hp)} / ${def.hp} HP</div>
+          <div class="sel-stats">
+            <span>DMG ${def.damage}</span>
+            <span>RNG ${(def.range / 24).toFixed(1)}</span>
+            <span>ARM ${def.armor}</span>
+          </div>
+          ${e.cargo > 0 ? `<div class="sel-note">Carrying ${e.cargo} ${e.cargoKind}</div>` : ''}
+          <div class="sel-blurb">${def.blurb}</div>
+        `;
+      } else {
+        this.selEl.innerHTML = `
+          <div class="sel-title">${e.resKind === 'scrap' ? 'Scrap Field' : 'Lumen Vent'}</div>
+          <div class="sel-hp">${e.amount} remaining</div>
+        `;
+      }
+      return;
+    }
+
+    // Group multi-selections by type.
+    const counts = new Map<string, number>();
+    for (const e of ents) {
+      counts.set(e.defId, (counts.get(e.defId) ?? 0) + 1);
+    }
+    const chips = [...counts.entries()]
+      .map(([defId, n]) => {
+        const name = this.world.isUnit(defId) ? unitDef(defId).name : buildingDef(defId).name;
+        return `<span class="chip">${name} ×${n}</span>`;
+      })
+      .join('');
+    this.selEl.innerHTML = `
+      <div class="sel-title">${ents.length} selected</div>
+      <div class="chips">${chips}</div>
+    `;
+  }
+
+  private queueHtml(e: Entity): string {
+    if (e.queue.length === 0) return '';
+    const items = e.queue
+      .map((q, i) => {
+        const pct = Math.round((1 - q.remaining / q.total) * 100);
+        return `<button class="qitem" data-qi="${i}" title="Click to cancel">
+            <span class="qname">${unitDef(q.defId).name}</span>
+            <span class="qbar"><span style="width:${i === 0 ? pct : 0}%"></span></span>
+          </button>`;
+      })
+      .join('');
+    return `<div class="queue">${items}</div>`;
+  }
+
+  private wireQueue(e: Entity): void {
+    this.selEl.querySelectorAll<HTMLButtonElement>('.qitem').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.qi);
+        this.cb.onCancelQueue(e, i);
+      });
+    });
+  }
+
+  private renderCommands(ents: Entity[]): void {
+    const buttons = this.buildCommands(ents);
+    if (buttons.length === 0) {
+      this.cmdEl.innerHTML = '';
+      return;
+    }
+    this.cmdEl.innerHTML = buttons
+      .map(
+        (b, i) => `
+      <button class="cmd${b.enabled ? '' : ' disabled'}" data-ci="${i}" ${b.enabled ? '' : 'disabled'}
+              title="${escapeAttr(b.reason || b.sub)}">
+        <span class="cmd-key">${b.key}</span>
+        <span class="cmd-label">${b.label}</span>
+        ${
+          b.costScrap || b.costLumen
+            ? `<span class="cmd-cost">
+                 ${b.costScrap ? `<em class="c-scrap">${b.costScrap}</em>` : ''}
+                 ${b.costLumen ? `<em class="c-lumen">${b.costLumen}</em>` : ''}
+               </span>`
+            : `<span class="cmd-cost">${b.sub}</span>`
+        }
+      </button>`,
+      )
+      .join('');
+
+    this.cmdEl.querySelectorAll<HTMLButtonElement>('.cmd').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = buttons[Number(btn.dataset.ci)];
+        if (b.enabled) b.action();
+      });
+    });
+  }
+
+  /** Public so keyboard shortcuts can resolve the same command list. */
+  buildCommands(ents: Entity[]): CommandButton[] {
+    const mine = ents.filter((e) => e.owner === this.pid);
+    if (mine.length === 0) return [];
+
+    const w = this.world;
+    const p = w.players[this.pid];
+    const info = FACTIONS[p.faction];
+    const out: CommandButton[] = [];
+
+    // A single structure shows its production options.
+    const buildings = mine.filter((e) => e.kind === EKind.Building);
+    if (buildings.length === 1 && mine.length === 1) {
+      const b = buildings[0];
+      const def = buildingDef(b.defId);
+      if (b.underConstruction) {
+        out.push({
+          key: 'Esc',
+          label: 'Cancel',
+          sub: 'refund',
+          costScrap: 0,
+          costLumen: 0,
+          enabled: true,
+          reason: 'Cancel construction and refund',
+          action: () => this.cb.onCancelSite(b),
+        });
+        return out;
+      }
+      for (const unitId of def.produces) {
+        const u = unitDef(unitId);
+        const { enabled, reason } = this.canTrain(u, p);
+        out.push({
+          key: u.hotkey,
+          label: u.name,
+          sub: u.role,
+          costScrap: u.costScrap,
+          costLumen: u.costLumen,
+          enabled,
+          reason: reason || u.blurb,
+          action: () => this.cb.onTrain(b, unitId),
+        });
+      }
+      return out;
+    }
+
+    // Workers get the build menu plus the standard order buttons.
+    const workers = mine.filter(
+      (e) => e.kind === EKind.Unit && unitDef(e.defId).worker,
+    );
+    const soldiers = mine.filter(
+      (e) => e.kind === EKind.Unit && !unitDef(e.defId).worker,
+    );
+
+    if (workers.length > 0 || soldiers.length > 0) {
+      out.push({
+        key: 'A',
+        label: 'Attack',
+        sub: 'move',
+        costScrap: 0,
+        costLumen: 0,
+        enabled: true,
+        reason: 'Attack-move: engage anything on the way',
+        action: () => this.cb.onAttackMove(),
+      });
+      out.push({
+        key: 'S',
+        label: 'Stop',
+        sub: '',
+        costScrap: 0,
+        costLumen: 0,
+        enabled: true,
+        reason: 'Cancel current orders',
+        action: () => this.cb.onStop(),
+      });
+      out.push({
+        key: 'H',
+        label: 'Hold',
+        sub: 'position',
+        costScrap: 0,
+        costLumen: 0,
+        enabled: true,
+        reason: 'Hold ground and fire at anything in range',
+        action: () => this.cb.onHold(),
+      });
+    }
+
+    if (workers.length > 0) {
+      for (const defId of info.buildMenu) {
+        const bd = buildingDef(defId);
+        const { enabled, reason } = this.canBuild(bd, p);
+        out.push({
+          key: bd.hotkey,
+          label: bd.name,
+          sub: bd.role,
+          costScrap: bd.costScrap,
+          costLumen: bd.costLumen,
+          enabled,
+          reason: reason || bd.blurb,
+          action: () => this.cb.onBeginPlace(defId),
+        });
+      }
+    }
+
+    return out;
+  }
+
+  private canTrain(u: UnitDef, p: { scrap: number; lumen: number; supplyUsed: number; supplyCap: number }) {
+    if (p.scrap < u.costScrap) return { enabled: false, reason: 'Not enough scrap' };
+    if (p.lumen < u.costLumen) return { enabled: false, reason: 'Not enough lumen' };
+    if (p.supplyUsed + u.supply > p.supplyCap) {
+      return { enabled: false, reason: 'Not enough supply' };
+    }
+    return { enabled: true, reason: '' };
+  }
+
+  private canBuild(b: BuildingDef, p: { scrap: number; lumen: number }) {
+    if (b.requires && !this.world.hasCompleted(this.pid, b.requires)) {
+      return { enabled: false, reason: `Requires ${buildingDef(b.requires).name}` };
+    }
+    if (p.scrap < b.costScrap) return { enabled: false, reason: 'Not enough scrap' };
+    if (p.lumen < b.costLumen) return { enabled: false, reason: 'Not enough lumen' };
+    return { enabled: true, reason: '' };
+  }
+
+  private renderNotices(): void {
+    const w = this.world;
+    const recent = w.notices
+      .filter((n) => n.player === this.pid || n.player === 0)
+      .filter((n) => w.tick - n.tick < TICK_RATE * 5)
+      .slice(-3);
+    this.noticeEl.innerHTML = recent.map((n) => `<div>${n.text}</div>`).join('');
+  }
+
+  private renderBanner(): void {
+    const w = this.world;
+    if (w.winner === 0) {
+      this.bannerEl.className = 'hidden';
+      this.bannerEl.innerHTML = '';
+      return;
+    }
+    const won = w.winner === this.pid;
+    const me = w.players[this.pid];
+    this.bannerEl.className = won ? 'win' : 'lose';
+    this.bannerEl.innerHTML = `
+      <h1>${won ? 'Victory' : 'Defeat'}</h1>
+      <p>${won ? 'The opposing base has been levelled.' : 'Your base has fallen.'}</p>
+      <div class="summary">
+        <span>Scrap mined <b>${me.scrapMined}</b></span>
+        <span>Lumen mined <b>${me.lumenMined}</b></span>
+        <span>Units built <b>${me.unitsBuilt}</b></span>
+        <span>Units lost <b>${me.unitsLost}</b></span>
+      </div>
+      <button id="replay">New match</button>
+    `;
+    const btn = this.bannerEl.querySelector<HTMLButtonElement>('#replay');
+    if (btn) btn.addEventListener('click', () => window.location.reload());
+  }
+}
+
+function must(root: Document, id: string): HTMLElement {
+  const el = root.getElementById(id);
+  if (!el) throw new Error(`Missing HUD element #${id}`);
+  return el;
+}
+
+function escapeAttr(s: string): string {
+  return s.replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
