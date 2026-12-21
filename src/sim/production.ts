@@ -71,6 +71,7 @@ export function tickBuilding(w: World, e: Entity): void {
   e.queue.shift();
   const spot = w.spawnPointFor(e);
   const unit = w.spawnUnit(item.defId, e.owner, spot.x, spot.y);
+  if (e.owner === 1) w.cue('unitDone');
 
   // Send it to the rally point, and put new workers straight onto a field.
   const rallyDist = Math.hypot(e.rallyX - e.x, e.rallyY - e.y);

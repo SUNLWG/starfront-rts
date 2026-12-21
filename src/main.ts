@@ -23,6 +23,7 @@ import { Minimap } from './render/minimap';
 import { Renderer } from './render/renderer';
 import type { ViewState } from './render/renderer';
 import { Hud } from './ui/hud';
+import { AudioEngine } from './audio/sound';
 
 const TICK_MS = 1000 / TICK_RATE;
 const PID: PlayerId = 1;
@@ -81,6 +82,7 @@ class Game {
   private alarmCheck = 0;
   private cleanups: Array<() => void> = [];
   private running = true;
+  private audio = new AudioEngine();
   private menuOpen = false;
   /** Space-pause, kept separate so closing the menu doesn't unpause it. */
   private manualPause = false;
@@ -154,6 +156,16 @@ class Game {
   private bindEvents(): void {
     this.on(window, 'resize', this.resize);
 
+    // Browsers block AudioContext until a real gesture, so start it on the
+    // first click or keypress and then stop listening.
+    const unlock = () => {
+      this.audio.unlock();
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+    this.on(window, 'pointerdown', unlock);
+    this.on(window, 'keydown', unlock);
+
     this.on(this.canvas, 'contextmenu', (e) => e.preventDefault());
     this.on(this.canvas, 'mousedown', this.onMouseDown as EventListener);
     this.on(window, 'mousemove', this.onMouseMove as EventListener);
@@ -184,6 +196,15 @@ class Game {
     if (btnMenu) this.on(btnMenu, 'click', () => this.toggleMenu());
     const btnHelp = this.byId('btn-help');
     if (btnHelp) this.on(btnHelp, 'click', () => this.toggleHelp());
+
+    const btnSound = this.byId('btn-sound');
+    if (btnSound) {
+      this.on(btnSound, 'click', () => {
+        const muted = this.audio.toggleMute();
+        btnSound.textContent = muted ? '\u{1F507}' : '\u{1F50A}';
+        btnSound.setAttribute('aria-pressed', String(muted));
+      });
+    }
 
     const resume = this.byId('gm-resume');
     if (resume) this.on(resume, 'click', () => this.toggleMenu(false));
@@ -455,7 +476,10 @@ class Game {
 
     if (!additive) this.view.selection.clear();
     if (additive && this.view.selection.has(e.id)) this.view.selection.delete(e.id);
-    else this.view.selection.add(e.id);
+    else {
+      this.view.selection.add(e.id);
+      if (e.owner === PID) this.audio.play('select');
+    }
   }
 
   private boxSelect(additive: boolean): void {
@@ -611,7 +635,12 @@ class Game {
 
   private train(building: Entity, unitId: string): void {
     const r = enqueueUnit(this.world, building, unitId);
-    if (!r.ok && r.reason) this.world.notice(r.reason, PID);
+    if (r.ok) {
+      this.audio.play('select');
+    } else if (r.reason) {
+      this.audio.play('denied');
+      this.world.notice(r.reason, PID);
+    }
   }
 
   private beginPlace(defId: string): void {
@@ -642,9 +671,11 @@ class Game {
       true,
     );
     if (!check.ok) {
+      this.audio.play('denied');
       this.world.notice(check.reason ?? 'Cannot build there', PID);
       return;
     }
+    this.audio.play('place');
     // Send the closest worker; the rest keep mining.
     let builder = workers[0];
     let bestD = Infinity;
@@ -689,7 +720,10 @@ class Game {
     if (threatened !== this.alarmOn) {
       this.alarmOn = threatened;
       this.alarmEl?.classList.toggle('on', threatened);
-      if (threatened) w.notice('Your base is under attack', PID);
+      if (threatened) {
+        this.audio.play('alert');
+        w.notice('Your base is under attack', PID);
+      }
     }
   }
 
@@ -758,6 +792,12 @@ class Game {
     }
 
     this.updateAlarm();
+
+    // Drain whatever the simulation raised this frame. The engine throttles
+    // each cue type itself, so a big battle thins out instead of clipping.
+    const cues = this.world.soundQueue;
+    for (let i = 0; i < cues.length; i++) this.audio.play(cues[i]);
+    cues.length = 0;
 
     const alpha = Math.max(0, Math.min(1, this.accumulator / TICK_MS));
     this.renderer.render(this.ctx, this.cam, this.view, alpha, now);

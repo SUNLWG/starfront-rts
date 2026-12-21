@@ -14,6 +14,7 @@ import {
   unitDef,
 } from './defs';
 import type { BuildingDef, UnitDef } from './defs';
+import type { SoundId } from '../audio/sound';
 import {
   EKind,
   SUPPLY_CAP_MAX,
@@ -54,6 +55,11 @@ export class World {
   winner: 0 | PlayerId = 0;
   /** Short, human-readable notices for the HUD ticker. */
   readonly notices: { text: string; tick: number; player: Owner }[] = [];
+  /**
+   * Sound cues raised this tick. The simulation never touches Web Audio — it
+   * only names what happened, and the audio layer drains this each frame.
+   */
+  readonly soundQueue: SoundId[] = [];
 
   private nextId = 1;
   private scratch: number[] = [];
@@ -202,6 +208,11 @@ export class World {
     if (this.notices.length > 40) this.notices.shift();
   }
 
+  /** Raises a sound cue. Capped so a big battle cannot flood the queue. */
+  cue(id: SoundId): void {
+    if (this.soundQueue.length < 24) this.soundQueue.push(id);
+  }
+
   // -- queries -------------------------------------------------------------
 
   unitDefOf(e: Entity): UnitDef | null {
@@ -325,6 +336,7 @@ export class World {
 
     if (e.kind === EKind.Building) {
       this.grid.setBlocked(e.tileX, e.tileY, e.tileW, e.tileH, false);
+      this.cue('collapse');
       this.effects.push({
         kind: 'collapse',
         x: e.x,
@@ -336,6 +348,7 @@ export class World {
       });
     } else if (e.kind === EKind.Unit) {
       if (e.owner !== 0) this.players[e.owner].unitsLost++;
+      this.cue('explode');
       this.effects.push({
         kind: 'explosion',
         x: e.x,

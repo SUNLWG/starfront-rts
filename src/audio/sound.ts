@@ -1,0 +1,223 @@
+/**
+ * Procedural audio. Every sound is synthesised at runtime from noise and
+ * oscillators — the game ships no audio files, so this stays in keeping with
+ * the rest of the project (no assets, everything generated).
+ *
+ * Browsers refuse to start an AudioContext before a user gesture, so
+ * `unlock()` is called from the first click or keypress.
+ */
+
+export type SoundId =
+  | 'shoot'
+  | 'shootHeavy'
+  | 'melee'
+  | 'explode'
+  | 'explodeBig'
+  | 'collapse'
+  | 'buildDone'
+  | 'unitDone'
+  | 'select'
+  | 'place'
+  | 'denied'
+  | 'alert';
+
+interface Voice {
+  /** Minimum ticks between two plays, so 40 rifles don't stack into mush. */
+  minGapMs: number;
+  gain: number;
+}
+
+const VOICES: Record<SoundId, Voice> = {
+  shoot: { minGapMs: 45, gain: 0.1 },
+  shootHeavy: { minGapMs: 90, gain: 0.17 },
+  melee: { minGapMs: 70, gain: 0.12 },
+  explode: { minGapMs: 70, gain: 0.2 },
+  explodeBig: { minGapMs: 120, gain: 0.3 },
+  collapse: { minGapMs: 160, gain: 0.32 },
+  buildDone: { minGapMs: 120, gain: 0.26 },
+  unitDone: { minGapMs: 90, gain: 0.16 },
+  select: { minGapMs: 40, gain: 0.12 },
+  place: { minGapMs: 80, gain: 0.2 },
+  denied: { minGapMs: 160, gain: 0.16 },
+  alert: { minGapMs: 2500, gain: 0.3 },
+};
+
+export class AudioEngine {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
+  private lastPlayed = new Map<SoundId, number>();
+  private muted = false;
+
+  get isMuted(): boolean {
+    return this.muted;
+  }
+
+  /** Must be called from inside a user-gesture handler. */
+  unlock(): void {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      return;
+    }
+    type WithWebkit = typeof globalThis & { webkitAudioContext?: typeof AudioContext };
+    const Ctor = window.AudioContext ?? (globalThis as WithWebkit).webkitAudioContext;
+    if (!Ctor) return;
+
+    try {
+      this.ctx = new Ctor();
+    } catch {
+      return;
+    }
+
+    this.master = this.ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : 0.85;
+    this.master.connect(this.ctx.destination);
+    this.noise = this.makeNoiseBuffer(this.ctx);
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(muted ? 0 : 0.85, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  toggleMute(): boolean {
+    this.setMuted(!this.muted);
+    return this.muted;
+  }
+
+  /** One second of white noise, reused as the source for every percussive hit. */
+  private makeNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const len = Math.floor(ctx.sampleRate * 1.0);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    // Deterministic fill so the texture is identical every run.
+    let s = 0x2f6e2b1;
+    for (let i = 0; i < len; i++) {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      data[i] = (s / 2147483648 - 1) * 0.6;
+    }
+    return buf;
+  }
+
+  play(id: SoundId): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || this.muted) return;
+    if (ctx.state === 'suspended') return;
+
+    const voice = VOICES[id];
+    const now = performance.now();
+    const last = this.lastPlayed.get(id) ?? -Infinity;
+    if (now - last < voice.minGapMs) return;
+    this.lastPlayed.set(id, now);
+
+    const t = ctx.currentTime;
+    switch (id) {
+      case 'shoot':
+        this.burst(t, { dur: 0.08, freq: 1900, q: 1.4, gain: voice.gain, type: 'bandpass' });
+        break;
+      case 'shootHeavy':
+        this.burst(t, { dur: 0.16, freq: 820, q: 1.0, gain: voice.gain, type: 'bandpass' });
+        this.tone(t, { from: 260, to: 90, dur: 0.14, gain: voice.gain * 0.5, type: 'square' });
+        break;
+      case 'melee':
+        this.burst(t, { dur: 0.1, freq: 420, q: 0.8, gain: voice.gain, type: 'lowpass' });
+        break;
+      case 'explode':
+        this.burst(t, { dur: 0.34, freq: 760, q: 0.6, gain: voice.gain, type: 'lowpass', sweepTo: 120 });
+        break;
+      case 'explodeBig':
+        this.burst(t, { dur: 0.6, freq: 620, q: 0.5, gain: voice.gain, type: 'lowpass', sweepTo: 70 });
+        this.tone(t, { from: 120, to: 38, dur: 0.5, gain: voice.gain * 0.5, type: 'sine' });
+        break;
+      case 'collapse':
+        this.burst(t, { dur: 0.85, freq: 420, q: 0.4, gain: voice.gain, type: 'lowpass', sweepTo: 55 });
+        this.tone(t, { from: 90, to: 30, dur: 0.75, gain: voice.gain * 0.45, type: 'sine' });
+        break;
+      case 'buildDone':
+        // Rising two-tone chime: something finished and is ready.
+        this.tone(t, { from: 520, to: 520, dur: 0.14, gain: voice.gain, type: 'triangle' });
+        this.tone(t + 0.12, { from: 784, to: 784, dur: 0.22, gain: voice.gain, type: 'triangle' });
+        break;
+      case 'unitDone':
+        this.tone(t, { from: 660, to: 880, dur: 0.1, gain: voice.gain, type: 'triangle' });
+        break;
+      case 'select':
+        this.tone(t, { from: 1100, to: 1400, dur: 0.05, gain: voice.gain, type: 'sine' });
+        break;
+      case 'place':
+        this.burst(t, { dur: 0.14, freq: 300, q: 0.7, gain: voice.gain, type: 'lowpass' });
+        this.tone(t, { from: 420, to: 240, dur: 0.12, gain: voice.gain * 0.5, type: 'triangle' });
+        break;
+      case 'denied':
+        this.tone(t, { from: 200, to: 150, dur: 0.16, gain: voice.gain, type: 'square' });
+        break;
+      case 'alert':
+        // Falling two-tone klaxon, deliberately distinct from everything else.
+        this.tone(t, { from: 880, to: 880, dur: 0.18, gain: voice.gain, type: 'sawtooth' });
+        this.tone(t + 0.2, { from: 620, to: 620, dur: 0.28, gain: voice.gain, type: 'sawtooth' });
+        break;
+    }
+  }
+
+  /** Filtered noise burst with an exponential decay. */
+  private burst(
+    when: number,
+    o: { dur: number; freq: number; q: number; gain: number; type: BiquadFilterType; sweepTo?: number },
+  ): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || !this.noise) return;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.playbackRate.value = 1;
+    // Start at a varying offset so repeats don't sound like a loop.
+    const offset = (when * 7.3) % 0.9;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = o.type;
+    filter.frequency.setValueAtTime(o.freq, when);
+    filter.Q.value = o.q;
+    if (o.sweepTo !== undefined) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(30, o.sweepTo), when + o.dur);
+    }
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(o.gain, when);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + o.dur);
+
+    src.connect(filter).connect(g).connect(master);
+    src.start(when, offset, o.dur + 0.02);
+    src.stop(when + o.dur + 0.03);
+  }
+
+  /** Simple oscillator blip, optionally gliding between two pitches. */
+  private tone(
+    when: number,
+    o: { from: number; to: number; dur: number; gain: number; type: OscillatorType },
+  ): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master) return;
+
+    const osc = ctx.createOscillator();
+    osc.type = o.type;
+    osc.frequency.setValueAtTime(o.from, when);
+    if (o.to !== o.from) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.to), when + o.dur);
+    }
+
+    const g = ctx.createGain();
+    // Tiny attack avoids the click a hard gate produces.
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(o.gain, when + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + o.dur);
+
+    osc.connect(g).connect(master);
+    osc.start(when);
+    osc.stop(when + o.dur + 0.03);
+  }
+}

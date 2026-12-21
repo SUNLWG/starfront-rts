@@ -59,8 +59,10 @@ export function tryAttack(w: World, e: Entity, def: UnitDef, target: Entity): bo
   e.attackCd = def.cooldown;
 
   if (def.ranged) {
+    w.cue(def.splash > 0 ? 'shootHeavy' : 'shoot');
     spawnProjectile(w, e, target, def.damage, def.splash, def.range);
   } else {
+    w.cue('melee');
     w.damage(target, def.damage, e.owner);
     w.effects.push({
       kind: 'hit',
@@ -152,6 +154,7 @@ function detonate(w: World, p: Projectile, direct: Entity | null): void {
       const falloff = 1 - 0.55 * (d / p.splash);
       w.damage(other, Math.max(1, Math.round(p.damage * falloff)), p.owner);
     }
+    w.cue('explodeBig');
     w.effects.push({
       kind: 'explosion',
       x: p.x,

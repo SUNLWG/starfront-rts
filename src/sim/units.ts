@@ -417,6 +417,7 @@ function doBuild(w: World, e: Entity, def: UnitDef): void {
   e.facing = Math.atan2(site.y - e.y, site.x - e.x);
   const done = w.applyConstruction(site, 1);
   if (done) {
+    if (site.owner === 1) w.cue('buildDone');
     w.notice(`${w.buildingDefOf(site)?.name ?? 'Structure'} complete`, site.owner);
     goIdle(e);
   }
