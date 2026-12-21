@@ -57,54 +57,115 @@ export function buildTerrainCanvas(grid: Grid, seed: number): HTMLCanvasElement 
   ctx.fillStyle = '#1b2029';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+  // Two octaves of smooth value noise. Per-tile random jitter reads as a
+  // checkerboard because neighbouring tiles are uncorrelated; interpolating
+  // from a coarse lattice gives broad patches that look like ground instead.
+  const broad = makeNoise(rng, Math.ceil(grid.w / 7) + 2, Math.ceil(grid.h / 7) + 2);
+  const fine = makeNoise(rng, Math.ceil(grid.w / 2) + 2, Math.ceil(grid.h / 2) + 2);
+
+  const isRock = (tx: number, ty: number) =>
+    grid.inBounds(tx, ty) && grid.terrain[grid.idx(tx, ty)] === Terrain.Rock;
+
   for (let ty = 0; ty < grid.h; ty++) {
     for (let tx = 0; tx < grid.w; tx++) {
       const kind = grid.terrain[grid.idx(tx, ty)];
       const x = tx * TILE;
       const y = ty * TILE;
-      const jitter = rng.range(-0.022, 0.022);
+      const n = broad(tx / 7, ty / 7) * 0.7 + fine(tx / 2, ty / 2) * 0.3;
+      const lift = (n - 0.5) * 0.09;
 
       if (kind === Terrain.Rock) {
-        ctx.fillStyle = shade('#121620', jitter);
+        ctx.fillStyle = shade('#151a25', lift * 0.6);
         ctx.fillRect(x, y, TILE, TILE);
-        // Lit top edge so cliffs read as raised.
-        ctx.fillStyle = shade('#2b3342', jitter);
-        ctx.fillRect(x, y, TILE, 3);
       } else if (kind === Terrain.Rough) {
-        ctx.fillStyle = shade('#352f24', jitter);
+        ctx.fillStyle = shade('#332e23', lift);
         ctx.fillRect(x, y, TILE, TILE);
-        ctx.fillStyle = shade('#473f2f', jitter);
-        for (let i = 0; i < 3; i++) {
-          const px = x + rng.range(2, TILE - 5);
-          const py = y + rng.range(2, TILE - 5);
-          ctx.fillRect(px, py, rng.range(1.5, 3.5), rng.range(1.5, 3.5));
-        }
       } else {
-        ctx.fillStyle = shade('#222834', jitter);
+        ctx.fillStyle = shade('#232936', lift);
         ctx.fillRect(x, y, TILE, TILE);
-        if (rng.chance(0.07)) {
-          ctx.fillStyle = shade('#2b3340', jitter);
-          ctx.fillRect(x + rng.range(3, 14), y + rng.range(3, 14), 4, 3);
-        }
       }
     }
   }
 
-  // Faint lattice so distances are readable while scrolling.
-  ctx.strokeStyle = 'rgba(255,255,255,0.025)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let tx = 0; tx <= grid.w; tx += 4) {
-    ctx.moveTo(tx * TILE, 0);
-    ctx.lineTo(tx * TILE, grid.worldH);
+  // Cliff faces: only edges where rock meets open ground get drawn, so the
+  // rock reads as raised mass rather than flat dark tiles.
+  for (let ty = 0; ty < grid.h; ty++) {
+    for (let tx = 0; tx < grid.w; tx++) {
+      if (!isRock(tx, ty)) continue;
+      const x = tx * TILE;
+      const y = ty * TILE;
+
+      if (!isRock(tx, ty - 1)) {
+        ctx.fillStyle = 'rgba(132, 150, 180, 0.30)';
+        ctx.fillRect(x, y, TILE, 2.5);
+      }
+      if (!isRock(tx, ty + 1)) {
+        // Drop shadow spilling onto the ground below the cliff.
+        const g = ctx.createLinearGradient(0, y + TILE - 5, 0, y + TILE + 7);
+        g.addColorStop(0, 'rgba(0,0,0,0.55)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y + TILE - 5, TILE, 12);
+      }
+      if (!isRock(tx - 1, ty)) {
+        ctx.fillStyle = 'rgba(120, 138, 168, 0.16)';
+        ctx.fillRect(x, y, 2, TILE);
+      }
+      if (!isRock(tx + 1, ty)) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+        ctx.fillRect(x + TILE - 2, y, 2, TILE);
+      }
+    }
   }
-  for (let ty = 0; ty <= grid.h; ty += 4) {
-    ctx.moveTo(0, ty * TILE);
-    ctx.lineTo(grid.worldW, ty * TILE);
+
+  // Scattered detail, kept sparse so it reads as texture rather than noise.
+  for (let ty = 0; ty < grid.h; ty++) {
+    for (let tx = 0; tx < grid.w; tx++) {
+      const kind = grid.terrain[grid.idx(tx, ty)];
+      const x = tx * TILE;
+      const y = ty * TILE;
+      if (kind === Terrain.Rough) {
+        ctx.fillStyle = 'rgba(96, 84, 62, 0.55)';
+        for (let i = 0; i < 3; i++) {
+          ctx.fillRect(
+            x + rng.range(2, TILE - 5),
+            y + rng.range(2, TILE - 5),
+            rng.range(1.5, 3),
+            rng.range(1.5, 3),
+          );
+        }
+      } else if (kind === Terrain.Plain && rng.chance(0.05)) {
+        ctx.fillStyle = 'rgba(150, 170, 200, 0.07)';
+        ctx.fillRect(x + rng.range(3, 15), y + rng.range(3, 15), rng.range(3, 6), 2);
+      }
+    }
   }
-  ctx.stroke();
 
   return canvas;
+}
+
+/**
+ * Smooth 2D value noise: a random lattice sampled with smoothstep-weighted
+ * bilinear interpolation, so adjacent samples stay correlated.
+ */
+function makeNoise(rng: Rng, lw: number, lh: number): (x: number, y: number) => number {
+  const lattice = new Float32Array(lw * lh);
+  for (let i = 0; i < lattice.length; i++) lattice[i] = rng.next();
+
+  const at = (x: number, y: number) =>
+    lattice[Math.min(lh - 1, Math.max(0, y)) * lw + Math.min(lw - 1, Math.max(0, x))];
+
+  return (x: number, y: number): number => {
+    const x0 = Math.floor(x);
+    const y0 = Math.floor(y);
+    const fx = x - x0;
+    const fy = y - y0;
+    const sx = fx * fx * (3 - 2 * fx);
+    const sy = fy * fy * (3 - 2 * fy);
+    const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sx;
+    const bot = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sx;
+    return top + (bot - top) * sy;
+  };
 }
 
 function shade(hex: string, amount: number): string {
