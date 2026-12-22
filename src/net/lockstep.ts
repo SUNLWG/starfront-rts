@@ -37,6 +37,8 @@ export class LockstepNet {
   readonly buffer: number;
 
   private pending: GameCommand[] = [];
+  /** Highest tick already sealed, so a retried tick cannot re-commit. */
+  private lastCommitted = -1;
   /** frames[tick][pid] = that player's commands for that tick. */
   private frames = new Map<number, Map<PlayerId, GameCommand[]>>();
   /** Players who have dropped; they stop being required to advance a tick. */
@@ -70,10 +72,20 @@ export class LockstepNet {
 
   /**
    * Seals this client's input for `currentTick + buffer` and returns the frame
-   * to broadcast. Must be called once per tick, even with nothing to send —
-   * an empty frame is how the other clients learn they may advance.
+   * to broadcast, or null if this tick was already sealed. Call once per tick
+   * attempt, even with nothing to send — an empty frame is how the other
+   * clients learn they may advance.
+   *
+   * The already-sealed guard matters more than it looks. While waiting on a
+   * slow peer the game loop retries the same tick every animation frame, so
+   * without it commit() would run repeatedly for one tick: each call empties
+   * `pending`, and store() keeps only the first frame per (tick, player) — so
+   * every command the player issued during the stall would be collected and
+   * then thrown away. Clicks would simply vanish whenever the network hiccuped.
    */
-  commit(currentTick: number): InputFrame {
+  commit(currentTick: number): InputFrame | null {
+    if (currentTick <= this.lastCommitted) return null;
+    this.lastCommitted = currentTick;
     const tick = currentTick + this.buffer;
     const cmds = this.pending;
     this.pending = [];

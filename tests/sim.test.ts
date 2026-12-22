@@ -1019,7 +1019,7 @@ describe('two-client lockstep', () => {
     ais: AiController[];
     peer: Client | null = null;
     /** Frames held back to simulate latency. */
-    private inFlight: Array<{ at: number; frame: ReturnType<LockstepNet['commit']> }> = [];
+    private inFlight: Array<{ at: number; frame: NonNullable<ReturnType<LockstepNet["commit"]>> }> = [];
 
     constructor(pid: PlayerId, private latencyTicks: number) {
       this.net = new LockstepNet(pid, [1, 2], 4);
@@ -1041,7 +1041,7 @@ describe('two-client lockstep', () => {
 
       const t = this.world.tick;
       const frame = this.net.commit(t);
-      this.peer?.inFlight.push({ at: now + this.latencyTicks, frame });
+      if (frame) this.peer?.inFlight.push({ at: now + this.latencyTicks, frame });
 
       if (!this.net.canAdvance(t)) return false;
       for (const input of this.net.drain(t)) {

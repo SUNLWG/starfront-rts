@@ -809,10 +809,11 @@ class Game {
    */
   private advanceOneTick(): boolean {
     const t = this.world.tick;
+    // Returns null when this tick was already sealed, which happens on every
+    // retry while stalled. An empty frame is still worth sending: it is how
+    // the other clients learn they are allowed to advance.
     const frame = this.net.commit(t);
-    // Sent every tick, even when empty — an empty frame is how the other
-    // clients learn they are allowed to advance.
-    this.transport?.sendFrame(frame);
+    if (frame) this.transport?.sendFrame(frame);
     if (!this.net.canAdvance(t)) return false;
 
     // Commands are applied before the tick they belong to, in player order,
