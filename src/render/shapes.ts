@@ -1,3 +1,7 @@
+import { SpriteAtlas } from './spriteAtlas';
+import depotArt from './art/concord-buildings.png';
+import spireArt from './art/tessellate-buildings.png';
+import caravanArt from './art/wayfarers-buildings.png';
 import { drawUnitSprite } from './unitSprites';
 import type { FactionStyle, ShapeId } from '../sim/defs';
 import type { PlayerPalette } from '../sim/colors';
@@ -1013,6 +1017,13 @@ export function drawUnitShape(
 
 export type BuildingLook = 'hq' | 'supply' | 'military' | 'tech' | 'defence';
 
+const structureArt: Record<FactionStyle, SpriteAtlas> = {
+  industrial: new SpriteAtlas(depotArt, 3),
+  crystal: new SpriteAtlas(spireArt, 3),
+  nomad: new SpriteAtlas(caravanArt, 3),
+};
+const structureSlot: Record<BuildingLook, number> = { hq: 0, supply: 1, military: 2, tech: 3, defence: 4 };
+
 export function lookForRole(role: string): BuildingLook {
   switch (role) {
     case 'Headquarters':
@@ -1041,6 +1052,8 @@ export function drawBuildingShape(
   style: FactionStyle,
   phase: number,
 ): void {
+  if (structureArt[style].draw(ctx, structureSlot[look], w, h, pal.body)) return;
+
   const hw = w / 2;
   const hh = h / 2;
   const crystal = style === 'crystal';
@@ -1207,6 +1220,10 @@ export function drawResourceShape(
   ctx.lineWidth = 1.6;
   ctx.strokeStyle = edge;
   const scale = 0.55 + 0.45 * remaining;
+
+  const atlas = kind === 'scrap' ? structureArt.industrial : structureArt.crystal;
+  const side = radius * 2.5 * scale;
+  if (atlas.draw(ctx, 5, side, side)) return;
 
   if (kind === 'scrap') {
     // SC-style mineral cluster — 4 angular chunks.

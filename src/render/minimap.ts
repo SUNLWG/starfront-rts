@@ -47,15 +47,17 @@ export class Minimap {
     const ctx = this.base.getContext('2d');
     if (!ctx) return;
     const g = this.world.grid;
-    ctx.fillStyle = '#0b0e14';
+    // Deep quarry void - matches main renderer
+    ctx.fillStyle = '#0e0c0a';
     ctx.fillRect(0, 0, this.size, this.size);
 
     const px = TILE * this.scale;
     for (let ty = 0; ty < g.h; ty++) {
       for (let tx = 0; tx < g.w; tx++) {
         const kind = g.terrain[g.idx(tx, ty)];
+        // Aligned quarry palette: slate basalt, ochre gravel, rust-red floor
         ctx.fillStyle =
-          kind === Terrain.Rock ? '#11151e' : kind === Terrain.Rough ? '#332e22' : '#242b37';
+          kind === Terrain.Rock ? '#181c22' : kind === Terrain.Rough ? '#2a231a' : '#1c1816';
         ctx.fillRect(tx * px, ty * px, px + 0.6, px + 0.6);
       }
     }
@@ -69,10 +71,11 @@ export class Minimap {
     for (let i = 0; i < fog.length; i++) {
       const v = fog[i];
       const o = i * 4;
-      data[o] = 4;
-      data[o + 1] = 6;
-      data[o + 2] = 10;
-      data[o + 3] = v === FOG_VISIBLE ? 0 : v === FOG_UNSEEN ? 242 : 128;
+      // Warm dark fog matching quarry palette
+      data[o] = 10;
+      data[o + 1] = 8;
+      data[o + 2] = 7;
+      data[o + 3] = v === FOG_VISIBLE ? 0 : v === FOG_UNSEEN ? 240 : 125;
     }
     this.fogCtx.putImageData(this.fogImage, 0, 0);
   }
@@ -118,9 +121,9 @@ export class Minimap {
     ctx.drawImage(this.fogCanvas, 0, 0, this.size, this.size);
     ctx.restore();
 
-    // Viewport rectangle.
-    ctx.strokeStyle = 'rgba(220, 245, 255, 0.85)';
-    ctx.lineWidth = 1.2;
+    // Viewport rectangle - crisp white for contrast against warm tones
+    ctx.strokeStyle = 'rgba(240, 250, 255, 0.9)';
+    ctx.lineWidth = 1.5;
     ctx.strokeRect(cam.x * s, cam.y * s, cam.spanW * s, cam.spanH * s);
   }
 

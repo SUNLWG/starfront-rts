@@ -1,6 +1,7 @@
 import { FACTIONS, buildingDef, unitDef } from '../sim/defs';
 import type { BuildingDef, MobileSpec, UnitDef } from '../sim/defs';
-import { PLAYER_COLORS } from '../sim/colors';
+import { drawBuildingShape, drawUnitShape, drawResourceShape, lookForRole } from '../render/shapes';
+import { LUMEN_COLOR, LUMEN_EDGE, SCRAP_COLOR, SCRAP_EDGE, paletteFor, PLAYER_COLORS } from '../sim/colors';
 import { EKind, TICK_RATE } from '../sim/types';
 import type { Entity, Player, PlayerId } from '../sim/types';
 import type { World } from '../sim/world';
@@ -123,6 +124,7 @@ export class Hud {
           <div class="sel-hp">${e.amount} remaining</div>
         `;
       }
+      this.drawPortrait(e);
       return;
     }
 
@@ -141,6 +143,28 @@ export class Hud {
       <div class="sel-title">${ents.length} selected</div>
       <div class="chips">${chips}</div>
     `;
+  }
+
+  private drawPortrait(e: Entity): void {
+    const portrait = document.createElement('canvas');
+    portrait.width = portrait.height = 128;
+    portrait.className = 'selection-portrait';
+    portrait.setAttribute('aria-hidden', 'true');
+    const ctx = portrait.getContext('2d');
+    if (!ctx) return;
+    ctx.translate(64, 64);
+    const palette = paletteFor(e.owner);
+    if (e.kind === EKind.Building) {
+      const def = buildingDef(e.defId);
+      drawBuildingShape(ctx, lookForRole(def.role), 118, 118, palette, FACTIONS[def.faction].style, 0);
+    } else if (e.kind === EKind.Unit) {
+      drawUnitShape(ctx, unitDef(e.defId).shape, 44, palette);
+    } else {
+      const scrap = e.resKind === 'scrap';
+      drawResourceShape(ctx, e.resKind, 44, scrap ? SCRAP_COLOR : LUMEN_COLOR,
+        scrap ? SCRAP_EDGE : LUMEN_EDGE, 1, 0);
+    }
+    this.selEl.prepend(portrait);
   }
 
   private queueHtml(e: Entity): string {

@@ -1,3 +1,4 @@
+import groundTexture from './art/quarry-ground.jpg';
 import { Grid, TILE, Terrain, worldToTile } from '../engine/grid';
 import { Rng } from '../engine/math';
 import { FACTIONS, buildingDef, unitDef } from '../sim/defs';
@@ -67,163 +68,308 @@ export function buildTerrainCanvas(grid: Grid, seed: number): HTMLCanvasElement 
   if (!ctx) return canvas;
 
   const rng = new Rng(seed);
-  ctx.fillStyle = '#10141c';
+  // Deep quarry floor - muted rust undertone
+  ctx.fillStyle = '#12100e';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Three octaves of value noise: broad geological patches + medium detail + fine grain.
-  const broad  = makeNoise(rng, Math.ceil(grid.w / 8) + 2, Math.ceil(grid.h / 8) + 2);
-  const medium = makeNoise(rng, Math.ceil(grid.w / 3) + 2, Math.ceil(grid.h / 3) + 2);
-  const fine   = makeNoise(rng, Math.ceil(grid.w / 1) + 2, Math.ceil(grid.h / 1) + 2);
+  // Multiple noise octaves for geological layering without obvious tile repetition
+  const broad  = makeNoise(rng, Math.ceil(grid.w / 10) + 2, Math.ceil(grid.h / 10) + 2);
+  const medium = makeNoise(rng, Math.ceil(grid.w / 4) + 2, Math.ceil(grid.h / 4) + 2);
+  const fine   = makeNoise(rng, Math.ceil(grid.w / 1.5) + 2, Math.ceil(grid.h / 1.5) + 2);
+  const micro  = makeNoise(rng, grid.w + 2, grid.h + 2);
+  // Diagonal striations for geological bedding planes
+  const strata = makeNoise(rng, Math.ceil(grid.w / 6) + 2, Math.ceil(grid.h / 12) + 2);
 
   const isRock = (tx: number, ty: number) =>
     grid.inBounds(tx, ty) && grid.terrain[grid.idx(tx, ty)] === Terrain.Rock;
   const isRough = (tx: number, ty: number) =>
     grid.inBounds(tx, ty) && grid.terrain[grid.idx(tx, ty)] === Terrain.Rough;
 
-  // --- Base tile colours ---
+  // --- Base tile colours: stratified quarry palette ---
   for (let ty = 0; ty < grid.h; ty++) {
     for (let tx = 0; tx < grid.w; tx++) {
       const kind = grid.terrain[grid.idx(tx, ty)];
       const x = tx * TILE;
       const y = ty * TILE;
-      const n = broad(tx / 8, ty / 8) * 0.55 + medium(tx / 3, ty / 3) * 0.3 + fine(tx, ty) * 0.15;
-      const lift = (n - 0.5) * 0.12;
+      // Blend noise at different scales for organic variation
+      const n = broad(tx / 10, ty / 10) * 0.4 + medium(tx / 4, ty / 4) * 0.3 + fine(tx / 1.5, ty / 1.5) * 0.2 + micro(tx, ty) * 0.1;
+      // Diagonal strata influence - creates subtle geological banding
+      const strataVal = strata((tx + ty * 0.5) / 6, (ty - tx * 0.3) / 12);
+      const lift = (n - 0.5) * 0.14 + (strataVal - 0.5) * 0.04;
 
       if (kind === Terrain.Rock) {
-        ctx.fillStyle = shade('#101520', lift * 0.55);
+        // Slate basalt ridges - cool dark grey with subtle blue undertone
+        ctx.fillStyle = shade('#181c22', lift * 0.5);
       } else if (kind === Terrain.Rough) {
-        ctx.fillStyle = shade('#2c2719', lift * 1.1);
+        // Ochre gravel beds - warm earth tones
+        ctx.fillStyle = shade('#2a231a', lift * 1.0);
       } else {
-        ctx.fillStyle = shade('#1f2535', lift);
+        // Quarry floor - rust-red undertone, visually quiet
+        const rustTint = strataVal * 0.03;
+        ctx.fillStyle = shade('#1c1816', lift + rustTint);
       }
       ctx.fillRect(x, y, TILE + 0.5, TILE + 0.5);
     }
   }
 
-  // --- Rock internal cracks: subtle lighter veins ---
-  ctx.lineWidth = 0.8;
+  // --- Rock internal texture: basalt fracture patterns and mineral veins ---
   for (let ty = 1; ty < grid.h - 1; ty++) {
     for (let tx = 1; tx < grid.w - 1; tx++) {
       if (!isRock(tx, ty)) continue;
       const x = tx * TILE;
       const y = ty * TILE;
-      const n = fine(tx, ty);
-      if (n > 0.78) {
-        ctx.strokeStyle = `rgba(80,100,140,${(n - 0.78) * 0.9})`;
+      const n = fine(tx / 1.5, ty / 1.5);
+      const m = micro(tx, ty);
+
+      // Columnar basalt fracture lines - vertical with slight wobble
+      if (n > 0.72) {
+        ctx.strokeStyle = `rgba(55,65,80,${(n - 0.72) * 1.2})`;
+        ctx.lineWidth = 0.6;
         ctx.beginPath();
-        ctx.moveTo(x + rng.range(2, TILE - 2), y + rng.range(2, 5));
-        ctx.lineTo(x + rng.range(2, TILE - 2), y + rng.range(TILE - 5, TILE - 2));
+        const wobble = m * 3;
+        ctx.moveTo(x + rng.range(3, TILE - 3) + wobble, y + 1);
+        ctx.lineTo(x + rng.range(3, TILE - 3) - wobble, y + TILE - 1);
+        ctx.stroke();
+      }
+
+      // Occasional mineral vein - lighter streak
+      if (m > 0.88 && n > 0.5) {
+        ctx.strokeStyle = 'rgba(70,80,95,0.4)';
+        ctx.lineWidth = rng.range(0.5, 1.2);
+        ctx.beginPath();
+        const angle = rng.range(-0.3, 0.3);
+        ctx.moveTo(x + 2, y + TILE * 0.5 + angle * TILE);
+        ctx.quadraticCurveTo(
+          x + TILE * 0.5, y + TILE * 0.5 + rng.range(-3, 3),
+          x + TILE - 2, y + TILE * 0.5 - angle * TILE
+        );
         ctx.stroke();
       }
     }
   }
 
-  // --- Rough terrain pebbles and gravel ---
+  // --- Rough terrain: ochre gravel beds with varied stone sizes ---
   for (let ty = 0; ty < grid.h; ty++) {
     for (let tx = 0; tx < grid.w; tx++) {
       if (!isRough(tx, ty)) continue;
       const x = tx * TILE;
       const y = ty * TILE;
-      // Gravel dots
-      for (let i = 0; i < 5; i++) {
+      const localNoise = micro(tx, ty);
+
+      // Fine gravel scatter - ochre/tan tones
+      const gravelCount = 4 + Math.floor(localNoise * 3);
+      for (let i = 0; i < gravelCount; i++) {
         const gx = x + rng.range(1, TILE - 1);
         const gy = y + rng.range(1, TILE - 1);
-        const gs = rng.range(0.8, 2.2);
-        ctx.fillStyle = rng.chance(0.5) ? 'rgba(100,88,60,0.7)' : 'rgba(70,62,40,0.5)';
+        const gs = rng.range(0.6, 1.8);
+        // Varied ochre palette
+        const tone = rng.next();
+        if (tone < 0.33) {
+          ctx.fillStyle = 'rgba(115,95,65,0.6)';
+        } else if (tone < 0.66) {
+          ctx.fillStyle = 'rgba(85,72,50,0.5)';
+        } else {
+          ctx.fillStyle = 'rgba(100,80,55,0.55)';
+        }
         ctx.fillRect(gx, gy, gs, gs);
       }
-      // Occasional larger stone
-      if (rng.chance(0.18)) {
-        const sx = x + rng.range(3, TILE - 5);
-        const sy = y + rng.range(3, TILE - 5);
-        ctx.fillStyle = 'rgba(90,80,55,0.55)';
+
+      // Medium pebbles - irregular shapes
+      if (rng.chance(0.25)) {
+        const px = x + rng.range(4, TILE - 6);
+        const py = y + rng.range(4, TILE - 6);
+        ctx.fillStyle = 'rgba(95,82,58,0.5)';
         ctx.beginPath();
-        ctx.ellipse(sx, sy, rng.range(1.5, 3), rng.range(1, 2), rng.range(0, Math.PI), 0, Math.PI * 2);
+        ctx.ellipse(px, py, rng.range(1.5, 2.5), rng.range(1, 1.8), rng.range(0, Math.PI), 0, Math.PI * 2);
+        ctx.fill();
+        // Slight highlight on top
+        ctx.fillStyle = 'rgba(130,115,85,0.25)';
+        ctx.beginPath();
+        ctx.ellipse(px - 0.5, py - 0.5, rng.range(0.8, 1.2), rng.range(0.5, 0.8), rng.range(0, Math.PI), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Occasional larger cobble with shadow
+      if (rng.chance(0.12)) {
+        const sx = x + rng.range(5, TILE - 7);
+        const sy = y + rng.range(5, TILE - 7);
+        const sw = rng.range(2.5, 4);
+        const sh = rng.range(1.8, 3);
+        // Shadow
+        ctx.fillStyle = 'rgba(30,25,18,0.35)';
+        ctx.beginPath();
+        ctx.ellipse(sx + 1, sy + 1.5, sw, sh * 0.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Stone body
+        ctx.fillStyle = 'rgba(90,78,55,0.6)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, sw, sh, rng.range(0, Math.PI * 0.5), 0, Math.PI * 2);
         ctx.fill();
       }
     }
   }
 
-  // --- Plain ground micro-details ---
+  // --- Plain ground micro-details: quarry floor texture ---
   for (let ty = 0; ty < grid.h; ty++) {
     for (let tx = 0; tx < grid.w; tx++) {
       const kind = grid.terrain[grid.idx(tx, ty)];
       if (kind !== Terrain.Plain) continue;
       const x = tx * TILE;
       const y = ty * TILE;
-      if (rng.chance(0.06)) {
-        // Fine hairline crack or grout line
+      const localN = micro(tx, ty);
+
+      // Fine dust/grit particles - sparse
+      if (rng.chance(0.08)) {
+        const dx = x + rng.range(2, TILE - 2);
+        const dy = y + rng.range(2, TILE - 2);
+        ctx.fillStyle = 'rgba(60,50,45,0.3)';
+        ctx.fillRect(dx, dy, rng.range(0.5, 1.2), rng.range(0.5, 1.2));
+      }
+
+      // Hairline surface cracks - subtle rust-tinted
+      if (rng.chance(0.05)) {
         const a = rng.range(0, Math.PI);
         const mx = x + rng.range(4, TILE - 4);
         const my = y + rng.range(4, TILE - 4);
-        const len = rng.range(3, 7);
-        ctx.strokeStyle = 'rgba(130,155,195,0.1)';
-        ctx.lineWidth = 0.6;
+        const len = rng.range(3, 6);
+        ctx.strokeStyle = 'rgba(90,70,60,0.12)';
+        ctx.lineWidth = 0.5;
         ctx.beginPath();
         ctx.moveTo(mx + Math.cos(a) * len, my + Math.sin(a) * len);
         ctx.lineTo(mx - Math.cos(a) * len, my - Math.sin(a) * len);
         ctx.stroke();
       }
+
+      // Occasional small debris - keeps ground from looking sterile
+      if (localN > 0.85 && rng.chance(0.15)) {
+        const dbx = x + rng.range(3, TILE - 3);
+        const dby = y + rng.range(3, TILE - 3);
+        ctx.fillStyle = 'rgba(55,48,42,0.4)';
+        ctx.fillRect(dbx, dby, rng.range(1, 2), rng.range(1, 2));
+      }
     }
   }
 
-  // --- Cliff faces: edges where rock meets open ground ---
+  // --- Cliff faces: slate basalt ridges with layered depth ---
   for (let ty = 0; ty < grid.h; ty++) {
     for (let tx = 0; tx < grid.w; tx++) {
       if (!isRock(tx, ty)) continue;
       const x = tx * TILE;
       const y = ty * TILE;
+      const edgeNoise = micro(tx, ty);
 
-      // Top edge: bright highlight (top-lit)
+      // Top edge: slate-grey highlight with slight variation
       if (!isRock(tx, ty - 1)) {
-        ctx.fillStyle = 'rgba(155, 175, 215, 0.42)';
-        ctx.fillRect(x, y, TILE, 3);
+        const topHighlight = 0.35 + edgeNoise * 0.12;
+        ctx.fillStyle = `rgba(130,140,160,${topHighlight})`;
+        ctx.fillRect(x, y, TILE, 2.5);
+        // Secondary softer highlight below
+        ctx.fillStyle = 'rgba(100,115,135,0.2)';
+        ctx.fillRect(x, y + 2.5, TILE, 1.5);
       }
-      // Bottom edge: deep shadow + gradient spill
+
+      // Bottom edge: deep shadow with debris scatter below cliff
       if (!isRock(tx, ty + 1)) {
-        const g = ctx.createLinearGradient(0, y + TILE - 4, 0, y + TILE + 10);
-        g.addColorStop(0, 'rgba(0,0,0,0.65)');
-        g.addColorStop(1, 'rgba(0,0,0,0)');
+        // Main shadow gradient - longer spill for depth
+        const g = ctx.createLinearGradient(0, y + TILE - 3, 0, y + TILE + 14);
+        g.addColorStop(0, 'rgba(8,6,5,0.7)');
+        g.addColorStop(0.5, 'rgba(8,6,5,0.35)');
+        g.addColorStop(1, 'rgba(8,6,5,0)');
         ctx.fillStyle = g;
-        ctx.fillRect(x - 1, y + TILE - 4, TILE + 2, 14);
-        // Thin bright line just below the cliff face
-        ctx.fillStyle = 'rgba(60,80,120,0.25)';
-        ctx.fillRect(x, y + TILE - 1, TILE, 1.5);
+        ctx.fillRect(x - 1, y + TILE - 3, TILE + 2, 17);
+
+        // Subtle warm reflection from quarry floor
+        ctx.fillStyle = 'rgba(60,50,45,0.15)';
+        ctx.fillRect(x, y + TILE - 1.5, TILE, 1.5);
+
+        // Fallen rock debris at cliff base
+        if (edgeNoise > 0.5) {
+          for (let d = 0; d < 2; d++) {
+            const dx = x + rng.range(2, TILE - 4);
+            const dy = y + TILE + rng.range(2, 6);
+            ctx.fillStyle = 'rgba(45,50,58,0.4)';
+            ctx.fillRect(dx, dy, rng.range(1.5, 3), rng.range(1, 2));
+          }
+        }
       }
-      // Left edge: soft ambient
+
+      // Left edge: cool ambient light
       if (!isRock(tx - 1, ty)) {
-        ctx.fillStyle = 'rgba(140, 162, 200, 0.22)';
-        ctx.fillRect(x, y, 2.5, TILE);
+        ctx.fillStyle = 'rgba(115,130,155,0.2)';
+        ctx.fillRect(x, y, 2, TILE);
       }
-      // Right edge: shadow
+
+      // Right edge: warm shadow
       if (!isRock(tx + 1, ty)) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        ctx.fillStyle = 'rgba(15,12,10,0.4)';
         ctx.fillRect(x + TILE - 2, y, 2, TILE);
       }
-      // Corner caps where two open edges meet
+
+      // Corner highlights where edges meet - brightest point
       if (!isRock(tx, ty - 1) && !isRock(tx - 1, ty)) {
-        ctx.fillStyle = 'rgba(170,195,230,0.3)';
-        ctx.fillRect(x, y, 3, 3);
+        ctx.fillStyle = 'rgba(145,160,180,0.35)';
+        ctx.fillRect(x, y, 3.5, 3.5);
+      }
+      // Dark inner corner
+      if (!isRock(tx, ty + 1) && !isRock(tx + 1, ty)) {
+        ctx.fillStyle = 'rgba(10,8,6,0.5)';
+        ctx.fillRect(x + TILE - 3, y + TILE - 3, 3, 3);
       }
     }
   }
 
-  // --- Rough terrain border: dark outline between rough and plain ---
+  // --- Rough terrain border: transitional edge between gravel and quarry floor ---
   for (let ty = 1; ty < grid.h - 1; ty++) {
     for (let tx = 1; tx < grid.w - 1; tx++) {
       if (!isRough(tx, ty)) continue;
       const x = tx * TILE;
       const y = ty * TILE;
+
+      // Top edge - gravel spilling onto plain
       if (!isRough(tx, ty - 1) && !isRock(tx, ty - 1)) {
-        ctx.fillStyle = 'rgba(60,50,30,0.5)';
+        ctx.fillStyle = 'rgba(70,58,40,0.45)';
         ctx.fillRect(x, y, TILE, 1.5);
+        // Scattered gravel particles above border
+        if (rng.chance(0.4)) {
+          ctx.fillStyle = 'rgba(90,75,52,0.35)';
+          ctx.fillRect(x + rng.range(2, TILE - 2), y - rng.range(1, 3), 1, 1);
+        }
       }
+
+      // Left edge
       if (!isRough(tx - 1, ty) && !isRock(tx - 1, ty)) {
-        ctx.fillStyle = 'rgba(60,50,30,0.5)';
+        ctx.fillStyle = 'rgba(70,58,40,0.45)';
         ctx.fillRect(x, y, 1.5, TILE);
+      }
+
+      // Bottom edge - subtle shadow as gravel dips
+      if (!isRough(tx, ty + 1) && !isRock(tx, ty + 1)) {
+        ctx.fillStyle = 'rgba(40,32,22,0.35)';
+        ctx.fillRect(x, y + TILE - 1, TILE, 1.5);
       }
     }
   }
+
+  // Stamp a continuous dust texture across traversable ground once per match.
+  // Use horizontal runs so the grain crosses tile seams without covering cliffs.
+  const dust = new Image();
+  dust.onload = () => {
+    const pattern = ctx.createPattern(dust, 'repeat');
+    if (!pattern) return;
+    ctx.save();
+    ctx.fillStyle = pattern;
+    ctx.globalAlpha = 0.46;
+    for (let row = 0; row < grid.h; row++) {
+      let start = 0;
+      for (let col = 0; col <= grid.w; col++) {
+        if (col < grid.w && !isRock(col, row)) continue;
+        if (col > start) ctx.fillRect(start * TILE, row * TILE, (col - start) * TILE, TILE);
+        start = col + 1;
+      }
+    }
+    ctx.restore();
+  };
+  dust.src = groundTexture;
 
   return canvas;
 }
@@ -299,7 +445,8 @@ export class Renderer {
   ): void {
     const w = this.world;
     ctx.save();
-    ctx.fillStyle = '#0c0f15';
+    // Deep quarry void - warm dark with rust undertone
+    ctx.fillStyle = '#0e0c0a';
     ctx.fillRect(0, 0, cam.viewW, cam.viewH);
 
     // Screen shake — accumulate once per simulation tick.
@@ -367,6 +514,11 @@ export class Renderer {
       ctx.globalAlpha = 0.45;
       ctx.fillStyle = view.placeValid ? '#5ef0b0' : '#ff6a5c';
       ctx.fillRect(px, py, def.tilesW * TILE, def.tilesH * TILE);
+      ctx.save();
+      ctx.translate(px + def.tilesW * TILE / 2, py + def.tilesH * TILE / 2);
+      drawBuildingShape(ctx, lookForRole(def.role), def.tilesW * TILE - 3, def.tilesH * TILE - 3,
+        paletteFor(view.pid), FACTIONS[def.faction].style, phase);
+      ctx.restore();
       ctx.globalAlpha = 1;
       ctx.strokeStyle = view.placeValid ? '#bdf5e0' : '#ffc9bf';
       ctx.lineWidth = 2;
@@ -400,7 +552,7 @@ export class Renderer {
       this.drawUnit(ctx, e, view, alpha, detail);
     }
 
-    // --- projectiles (trail + glowing tip) ---
+    // --- projectiles (enhanced trail + glowing tip) ---
     for (const p of w.projectiles) {
       if (!p.alive) continue;
       const x = p.px + (p.x - p.px) * alpha;
@@ -409,34 +561,52 @@ export class Renderer {
       ctx.save();
       ctx.lineCap = 'round';
 
-      // Glow trail
-      ctx.globalAlpha = 0.35;
+      // Trail length based on velocity
+      const dx = x - p.px;
+      const dy = y - p.py;
+      const trailLen = Math.hypot(dx, dy);
+      const trailFactor = Math.min(1.5, trailLen / 20 + 0.5);
+
+      // Outer glow trail - wide and soft
+      ctx.globalAlpha = 0.25;
       ctx.strokeStyle = p.color;
-      ctx.lineWidth = p.size * 2.8;
+      ctx.lineWidth = p.size * 3.5 * trailFactor;
       ctx.beginPath();
       ctx.moveTo(p.px, p.py);
       ctx.lineTo(x, y);
       ctx.stroke();
 
-      // Core trail
+      // Mid glow trail
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.size * 1.8;
+      ctx.beginPath();
+      ctx.moveTo(p.px, p.py);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+
+      // Core trail - bright white center
       ctx.globalAlpha = 0.95;
       ctx.strokeStyle = '#fff';
-      ctx.lineWidth = p.size * 0.55;
+      ctx.lineWidth = p.size * 0.5;
       ctx.beginPath();
       ctx.moveTo(p.px, p.py);
       ctx.lineTo(x, y);
       ctx.stroke();
 
-      // Bright tip
-      const tipGrad = ctx.createRadialGradient(x, y, 0, x, y, p.size * 2.2);
+      // Bright tip with hot core
+      const tipSize = p.size * 2.5;
+      const tipGrad = ctx.createRadialGradient(x, y, 0, x, y, tipSize);
       tipGrad.addColorStop(0, '#ffffff');
-      tipGrad.addColorStop(0.4, p.color);
+      tipGrad.addColorStop(0.25, '#ffffffcc');
+      tipGrad.addColorStop(0.5, p.color);
       tipGrad.addColorStop(1, 'transparent');
       ctx.globalAlpha = 1;
       ctx.fillStyle = tipGrad;
       ctx.beginPath();
-      ctx.arc(x, y, p.size * 2.2, 0, Math.PI * 2);
+      ctx.arc(x, y, tipSize, 0, Math.PI * 2);
       ctx.fill();
+
       ctx.restore();
     }
 
@@ -517,34 +687,89 @@ export class Renderer {
     // --- floating damage numbers (batched) ---
     this.drawDamageNumbers(ctx, fog, gw, b);
 
-    // --- move / attack ping ---
-    if (view.pingAge < 26) {
-      const t = view.pingAge / 26;
+    // --- move / attack ping: enhanced feedback ---
+    if (view.pingAge < 30) {
+      const t = view.pingAge / 30;
+      const easeOut = 1 - (1 - t) * (1 - t);
       ctx.save();
-      ctx.globalAlpha = 1 - t;
-      ctx.strokeStyle = view.pingHostile ? '#ff7a6b' : '#8df3c6';
-      ctx.lineWidth = 2;
+
+      // Outer expanding ring
+      ctx.globalAlpha = (1 - t) * 0.7;
+      ctx.strokeStyle = view.pingHostile ? '#ff6a58' : '#70e8b8';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(view.pingX, view.pingY, 6 + t * 16, 0, Math.PI * 2);
+      ctx.arc(view.pingX, view.pingY, 8 + easeOut * 20, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Inner contracting ring
+      ctx.globalAlpha = (1 - t) * 0.9;
+      ctx.strokeStyle = view.pingHostile ? '#ffb0a0' : '#a0ffd8';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(view.pingX, view.pingY, 5 + (1 - easeOut) * 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Central dot that fades
+      if (t < 0.5) {
+        ctx.globalAlpha = 1 - t * 2;
+        ctx.fillStyle = view.pingHostile ? '#ff9080' : '#90ffcc';
+        ctx.beginPath();
+        ctx.arc(view.pingX, view.pingY, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       ctx.restore();
     }
 
     this.drawFog(ctx, view.pid, b);
     ctx.restore();
 
-    // --- selection rectangle, in screen space ---
+    // --- selection rectangle, in screen space: crisp and readable ---
     if (view.dragging) {
       const x = Math.min(view.dragX0, view.dragX1);
       const y = Math.min(view.dragY0, view.dragY1);
       const dw = Math.abs(view.dragX1 - view.dragX0);
       const dh = Math.abs(view.dragY1 - view.dragY0);
       ctx.save();
-      ctx.fillStyle = 'rgba(110, 240, 190, 0.12)';
-      ctx.strokeStyle = 'rgba(160, 255, 215, 0.9)';
-      ctx.lineWidth = 1.5;
+
+      // Soft inner fill
+      ctx.fillStyle = 'rgba(100, 220, 175, 0.1)';
       ctx.fillRect(x, y, dw, dh);
+
+      // Corner accents for clarity
+      const corner = Math.min(8, Math.min(dw, dh) * 0.3);
+      ctx.strokeStyle = 'rgba(180, 255, 220, 0.95)';
+      ctx.lineWidth = 2;
+      // Top-left
+      ctx.beginPath();
+      ctx.moveTo(x, y + corner);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x + corner, y);
+      ctx.stroke();
+      // Top-right
+      ctx.beginPath();
+      ctx.moveTo(x + dw - corner, y);
+      ctx.lineTo(x + dw, y);
+      ctx.lineTo(x + dw, y + corner);
+      ctx.stroke();
+      // Bottom-left
+      ctx.beginPath();
+      ctx.moveTo(x, y + dh - corner);
+      ctx.lineTo(x, y + dh);
+      ctx.lineTo(x + corner, y + dh);
+      ctx.stroke();
+      // Bottom-right
+      ctx.beginPath();
+      ctx.moveTo(x + dw - corner, y + dh);
+      ctx.lineTo(x + dw, y + dh);
+      ctx.lineTo(x + dw, y + dh - corner);
+      ctx.stroke();
+
+      // Thin connecting border
+      ctx.strokeStyle = 'rgba(140, 240, 200, 0.6)';
+      ctx.lineWidth = 1;
       ctx.strokeRect(x, y, dw, dh);
+
       ctx.restore();
     }
   }
@@ -958,9 +1183,10 @@ export class Renderer {
 
     for (let i = 0; i < a.length; i++) {
       const o = i * 4;
-      data[o] = 4;
-      data[o + 1] = 6;
-      data[o + 2] = 10;
+      // Warm dark fog matching quarry palette
+      data[o] = 10;
+      data[o + 1] = 8;
+      data[o + 2] = 7;
       data[o + 3] = a[i] | 0;
     }
     this.fogCtx.putImageData(this.fogImage, 0, 0);

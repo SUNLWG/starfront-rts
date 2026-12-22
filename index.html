@@ -11,55 +11,68 @@
   </head>
   <body>
     <div id="menu">
-      <h1>Ashfall</h1>
-      <p class="tag">An original real-time strategy game</p>
+      <header class="cover">
+        <h1>Ashfall</h1>
+        <p>Mine the quarry. Build your base.<br>Destroy the enemy headquarters.</p>
+      </header>
 
-      <div class="menu-card">
-        <div class="menu-row">
-          <label for="faction">Your faction</label>
-          <!-- Options are populated from the FACTIONS table at boot. -->
-          <select id="faction"></select>
+      <main class="setup">
+        <div class="setup-inner">
+          <div class="mode-bar">
+            <h2>Skirmish</h2>
+            <button id="btn-mp">Multiplayer <span aria-hidden="true">↗</span></button>
+          </div>
+          <fieldset class="faction-picker">
+            <legend>Choose your faction</legend>
+            <div id="faction"></div>
+          </fieldset>
+          <div class="settings">
+            <label>Battlefield
+              <select id="maptype" aria-describedby="map-note">
+                <option value="ashfall">Ashfall</option>
+                <option value="canyon">Canyon</option>
+                <option value="archipelago">Archipelago</option>
+                <option value="fortress">Fortress</option>
+              </select>
+              <small id="map-note"></small>
+            </label>
+            <label>AI opponent
+              <select id="difficulty" aria-describedby="difficulty-note">
+                <option value="cadet">Cadet</option>
+                <option value="veteran" selected>Veteran</option>
+                <option value="warlord">Warlord</option>
+              </select>
+              <small id="difficulty-note"></small>
+            </label>
+            <label>Players
+              <select id="players">
+                <option value="2">2 players</option><option value="3">3 players</option>
+                <option value="4">4 players</option><option value="5">5 players</option>
+                <option value="6">6 players</option><option value="7">7 players</option>
+                <option value="8">8 players</option>
+              </select>
+            </label>
+            <label>Teams
+              <select id="teams">
+                <option value="ffa">Free-for-all</option>
+                <option value="two-teams">Two sides</option>
+                <option value="teams">Pairs</option>
+              </select>
+            </label>
+          </div>
+          <button id="start">Begin match <span aria-hidden="true">→</span></button>
+          <details class="controls-guide">
+            <summary>Field controls</summary>
+            <dl>
+              <dt>Left-drag</dt><dd>Select units</dd>
+              <dt>Right-click</dt><dd>Move, attack, mine or build</dd>
+              <dt>Arrows / middle-drag</dt><dd>Pan the map</dd>
+              <dt>Scroll wheel</dt><dd>Zoom</dd>
+              <dt>F1</dt><dd>All controls during a match</dd>
+            </dl>
+          </details>
         </div>
-        <div class="menu-row">
-          <label for="maptype">Map</label>
-          <select id="maptype">
-            <option value="ashfall" selected>Ashfall — scattered rocks, diagonal ridge</option>
-            <option value="canyon">Canyon — central gorge with two chokepoints</option>
-            <option value="archipelago">Archipelago — island bases, narrow bridges</option>
-            <option value="fortress">Fortress — walled bases, single entrance each</option>
-          </select>
-        </div>
-        <div class="menu-row">
-          <label for="difficulty">Opponent</label>
-          <select id="difficulty">
-            <option value="cadet">Cadet — slow expansion, small pushes</option>
-            <option value="veteran" selected>Veteran — steady economy, real attacks</option>
-            <option value="warlord">Warlord — fast tech, relentless waves</option>
-          </select>
-        </div>
-        <div class="menu-row">
-          <label for="players">Players</label>
-          <select id="players">
-            <option value="2" selected>2 — one on one</option>
-            <option value="3">3</option>
-            <option value="4">4</option>
-            <option value="5">5</option>
-            <option value="6">6</option>
-            <option value="7">7</option>
-            <option value="8">8 — full table</option>
-          </select>
-        </div>
-        <div class="menu-row">
-          <label for="teams">Teams</label>
-          <select id="teams">
-            <option value="ffa" selected>Free-for-all — everyone for themselves</option>
-            <option value="two-teams">Two sides — split down the middle</option>
-            <option value="teams">Pairs — 2v2, 3v3, 4v4</option>
-          </select>
-        </div>
-        <button id="start">Begin match</button>
-        <button id="btn-mp" class="mp-btn">Multiplayer (up to 8 players)</button>
-      </div>
+      </main>
 
       <!-- Multiplayer connect panel -->
       <div id="mp-panel" class="hidden">
@@ -108,16 +121,7 @@
         </div>
       </div>
 
-      <p class="howto">
-        <b>Mine</b> scrap and lumen with workers, <b>build</b> a base, <b>raise an army</b>, and
-        level the enemy headquarters.<br />
-        <kbd>Left-drag</kbd> select &middot; <kbd>Right-click</kbd> move, attack, mine or build
-        &middot; <kbd>Arrows</kbd> or <kbd>middle-drag</kbd> pan &middot; <kbd>Wheel</kbd> zoom
-        &middot; <kbd>A</kbd> attack-move &middot; <kbd>S</kbd> stop &middot; <kbd>H</kbd> hold
-        &middot; <kbd>F2</kbd> army &middot; <kbd>`</kbd> idle worker &middot;
-        <kbd>Space</kbd> pause &middot; <kbd>M</kbd> menu &middot; <kbd>F1</kbd> full controls<br />
-        Three factions &middot; up to eight players &middot; free-for-all or teams
-      </p>
+
     </div>
 
     <div id="app" class="hidden">

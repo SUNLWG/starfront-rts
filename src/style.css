@@ -1,10 +1,14 @@
 :root {
-  --bg: #0a0d13;
-  --panel: #141a24;
-  --panel-2: #1b2330;
-  --line: #2a3542;
-  --text: #dfe8f2;
-  --muted: #8a9aad;
+  --bg: #151918;
+  --surface: #202524;
+  --border: #50564f;
+  --accent: #eeb575;
+  --display: Impact, "Arial Narrow", sans-serif;
+  --panel: #202524;
+  --panel-2: #2b302d;
+  --line: #474e47;
+  --text: #eeeadd;
+  --muted: #a4aba0;
   --scrap: #d9b573;
   --lumen: #5fd8ef;
   --good: #5ce0a0;
@@ -30,65 +34,6 @@ html, body {
 
 /* ---------------------------------------------------------------- menu --- */
 
-#menu {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1.5rem;
-  padding: 2rem;
-  background:
-    radial-gradient(1200px 700px at 50% -10%, #1d2a3a 0%, transparent 60%),
-    linear-gradient(180deg, #0b1017 0%, #070a0f 100%);
-  text-align: center;
-}
-
-#menu h1 {
-  margin: 0;
-  font-size: clamp(2.6rem, 9vw, 5rem);
-  letter-spacing: 0.22em;
-  font-weight: 800;
-  text-transform: uppercase;
-  background: linear-gradient(180deg, #f2f7ff 0%, #7d93ad 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-#menu .tag {
-  margin: -0.8rem 0 0;
-  color: var(--muted);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  font-size: 0.78rem;
-}
-
-.menu-card {
-  background: rgba(20, 26, 36, 0.85);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 1.4rem 1.6rem;
-  display: grid;
-  gap: 0.9rem;
-  min-width: min(420px, 92vw);
-  text-align: left;
-}
-
-.menu-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 1rem;
-}
-
-.menu-row label {
-  font-size: 0.85rem;
-  color: var(--muted);
-  letter-spacing: 0.06em;
-}
-
 select {
   background: var(--panel-2);
   color: var(--text);
@@ -103,41 +48,6 @@ select {
 button {
   cursor: pointer;
   font-family: var(--font);
-}
-
-#start {
-  background: linear-gradient(180deg, #2f6f57 0%, #1d4f3c 100%);
-  border: 1px solid #3f8e6f;
-  color: #eafff5;
-  font-size: 1.05rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  padding: 0.85rem 1rem;
-  border-radius: 10px;
-  width: 100%;
-}
-
-#start:hover { filter: brightness(1.15); }
-
-.howto {
-  max-width: 560px;
-  color: var(--muted);
-  font-size: 0.82rem;
-  line-height: 1.65;
-}
-
-.howto b { color: var(--text); font-weight: 600; }
-
-.howto kbd {
-  font-family: var(--mono);
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-bottom-width: 2px;
-  border-radius: 5px;
-  padding: 0.05rem 0.35rem;
-  font-size: 0.76rem;
-  color: var(--text);
 }
 
 /* ---------------------------------------------------------------- game --- */
@@ -217,7 +127,7 @@ button {
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0.7rem;
   padding: 0.7rem;
-  background: linear-gradient(180deg, var(--panel) 0%, #0d131b 100%);
+  background: #191e1d;
   border-top: 1px solid var(--line);
   min-height: 196px;
 }
@@ -345,7 +255,7 @@ button {
 
 .cmd:hover:not(.disabled) {
   border-color: #4e7f6a;
-  background: #223042;
+  background: #363e38;
   transform: translateY(-1px);
 }
 
@@ -604,11 +514,11 @@ button {
   letter-spacing: 0.06em;
 }
 
-.gm-panel button:hover { border-color: var(--good); background: #223042; }
+.gm-panel button:hover { border-color: var(--good); background: #363e38; }
 .gm-panel button:focus-visible { outline: 2px solid var(--lumen); outline-offset: 2px; }
 
 .gm-panel .gm-primary {
-  background: linear-gradient(180deg, #2f6f57 0%, #1d4f3c 100%);
+  background: #315b49;
   border-color: #3f8e6f;
   color: #eafff5;
   font-weight: 650;
@@ -618,20 +528,6 @@ button {
 
 
 /* -------------------------------------------------------------- multiplayer --- */
-
-.mp-btn {
-  margin-top: 0.5rem;
-  width: 100%;
-  background: transparent;
-  border: 1px solid var(--muted);
-  color: var(--muted);
-  font-size: 0.82rem;
-  padding: 0.5rem 0;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
-}
-.mp-btn:hover { border-color: var(--accent); color: var(--accent); }
 
 #mp-panel {
   position: fixed;
@@ -649,7 +545,9 @@ button {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 2rem;
-  width: min(90vw, 420px);
+  width: min(94vw, 500px);
+  max-height: 93dvh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -783,3 +681,16 @@ button {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.selection-portrait {
+  float: left;
+  width: clamp(48px, 6vw, 90px);
+  aspect-ratio: 1;
+  margin: 0 14px 6px 0;
+  background: #1b201c;
+  border: 1px solid var(--line);
+}
+#bottombar { border-top: 2px solid #80705b; }
+#bottombar::before { display: none; }
+#selinfo, #minimap, .cmd, .qitem, .gm-panel, .mp-card { border-radius: 3px; }
+#bottombar .sel-title { color: #f5e3c5; }

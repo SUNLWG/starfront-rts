@@ -1,4 +1,5 @@
 import './style.css';
+import './menu.css';
 import { TILE, worldToTile } from './engine/grid';
 import { dist } from './engine/math';
 import { AiController } from './sim/ai';
@@ -976,22 +977,48 @@ function startGame(
 
 function boot(): void {
   const startBtn = document.getElementById('start') as HTMLButtonElement | null;
-  const factionSel = document.getElementById('faction') as HTMLSelectElement | null;
+  const factions = document.getElementById('faction');
   const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;
-  if (!startBtn || !factionSel || !diffSel) return;
+  if (!startBtn || !factions || !diffSel) return;
 
   // Build the faction menu from the data table, so adding a faction to
   // FACTIONS is enough to make it playable — the menu cannot drift out of date.
-  factionSel.innerHTML = '';
   for (const id of FACTION_IDS) {
-    const info = FACTIONS[id];
-    const opt = document.createElement('option');
-    opt.value = id;
-    opt.textContent = `${info.name} — ${info.tagline}`;
-    factionSel.appendChild(opt);
+    const choice = document.createElement('label');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'faction';
+    radio.value = id;
+    radio.checked = id === FACTION_IDS[0];
+    const card = document.createElement('span');
+    card.className = 'faction-card';
+    const icon = document.createElement('span');
+    icon.className = `faction-icon ${id}`;
+    icon.setAttribute('aria-hidden', 'true');
+    card.append(icon, FACTIONS[id].name);
+    choice.append(radio, card);
+    factions.append(choice);
   }
 
-  const mapSel = document.getElementById('maptype') as HTMLSelectElement | null;
+  const mapSel = document.getElementById('maptype') as HTMLSelectElement;
+  const mapNotes: Record<MapType, string> = {
+    ashfall: 'Scattered rock and a diagonal ridge.',
+    canyon: 'A deep gorge with two crossings.',
+    archipelago: 'Island bases linked by narrow bridges.',
+    fortress: 'Walled bases with one entrance each.',
+  };
+  const difficultyNotes: Record<AiDifficulty, string> = {
+    cadet: 'Slow expansion and small patrols.',
+    veteran: 'Steady growth and regular attacks.',
+    warlord: 'Rapid research and relentless waves.',
+  };
+  const updateNotes = (): void => {
+    document.getElementById('map-note')!.textContent = mapNotes[mapSel.value as MapType];
+    document.getElementById('difficulty-note')!.textContent = difficultyNotes[diffSel.value as AiDifficulty];
+  };
+  mapSel.addEventListener('change', updateNotes);
+  diffSel.addEventListener('change', updateNotes);
+  updateNotes();
   const playersSel = document.getElementById('players') as HTMLSelectElement | null;
   const teamsSel = document.getElementById('teams') as HTMLSelectElement | null;
 
@@ -1008,7 +1035,7 @@ function boot(): void {
 
   startBtn.addEventListener('click', () => {
     startGame(
-      parseFaction(factionSel.value),
+      parseFaction(factions.querySelector<HTMLInputElement>('input:checked')!.value),
       diffSel.value as AiDifficulty,
       (mapSel?.value ?? 'ashfall') as MapType,
       Number(playersSel?.value ?? 2),

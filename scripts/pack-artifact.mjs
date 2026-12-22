@@ -1,3 +1,4 @@
+import { build } from 'vite';
 /**
  * Flattens the Vite build into one self-contained page.
  *
@@ -5,23 +6,30 @@
  * published file must be body content only, with CSS and JS inlined rather
  * than linked — no external requests survive the host's CSP.
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const dist = join(root, 'dist');
-const assets = join(dist, 'assets');
-
-const html = readFileSync(join(dist, 'index.html'), 'utf8');
-const files = readdirSync(assets);
-
-const cssFile = files.find((f) => f.endsWith('.css'));
-const jsFile = files.find((f) => f.endsWith('.js'));
-if (!cssFile || !jsFile) throw new Error('Expected a built .css and .js in dist/assets');
-
-const css = readFileSync(join(assets, cssFile), 'utf8');
-let js = readFileSync(join(assets, jsFile), 'utf8');
+// Build a separate, fully embedded version. The Pages build can cache art
+// independently while the standalone host can load everything from one file.
+const result = await build({
+  root,
+  build: {
+    write: false,
+    assetsInlineLimit: () => true,
+    sourcemap: false,
+    rollupOptions: { output: { inlineDynamicImports: true } },
+  },
+});
+const files = result.output;
+const entry = files.find(file => file.type === 'chunk' && file.isEntry);
+const styles = files.find(file => file.type === 'asset' && file.fileName.endsWith('.css'));
+const page = files.find(file => file.fileName === 'index.html');
+if (!entry || !styles || !page) throw new Error('Incomplete standalone build');
+const css = styles.source;
+const html = page.source;
+let js = entry.code;
 
 // The .map file is not published, so drop the reference to avoid a 404.
 js = js.replace(/\/\/# sourceMappingURL=.*$/m, '');
