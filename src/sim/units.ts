@@ -9,7 +9,7 @@ import {
 import type { UnitDef } from './defs';
 import { EKind, TICK_RATE } from './types';
 import type { Entity } from './types';
-import { acquireTarget, tryAttack } from './combat';
+import { acquireTarget, canEngage, tryAttack } from './combat';
 import type { World } from './world';
 
 const DT = 1 / TICK_RATE;
@@ -133,6 +133,19 @@ function nudge(w: World, e: Entity, def: { speed: number; flying?: boolean }, tx
     e.x = nx;
     e.y = ny;
     return true;
+  }
+
+  // A unit already overlapping a wall (a structure was raised against it)
+  // fails the rim test for every small step, including steps away, and would
+  // be pinned for good. Let it move on centre-passability alone until free,
+  // and move freely if the structure went up right on top of it.
+  if (!canStand(w, e.x, e.y, e.radius)) {
+    const inside = !w.grid.passable(worldToTile(e.x), worldToTile(e.y));
+    if (inside || w.grid.passable(worldToTile(nx), worldToTile(ny))) {
+      e.x = nx;
+      e.y = ny;
+      return true;
+    }
   }
 
   // Slide along walls rather than sticking to them: try the full move, then
@@ -328,7 +341,9 @@ function doAttackMove(w: World, e: Entity, def: UnitDef): void {
 
 function doAttack(w: World, e: Entity, def: UnitDef): void {
   const target = w.get(e.order.targetId);
-  if (!target || target.kind === EKind.Resource) {
+  // An order to hit something this unit cannot reach (a swordsman told to
+  // attack an aircraft) would otherwise chase it forever.
+  if (!target || target.kind === EKind.Resource || !canEngage(def, target)) {
     goIdle(e);
     return;
   }

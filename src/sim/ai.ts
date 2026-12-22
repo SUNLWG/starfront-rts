@@ -52,6 +52,14 @@ const PROFILES: Record<AiDifficulty, DifficultyProfile> = {
 };
 
 export class AiController {
+  /** Round-robin cursor over each production building's menu, by id. */
+  private trainTurn = new Map<number, number>();
+  /**
+   * Scrap and lumen held back for the next structure. Without this the army
+   * spends every coin the moment it lands and the base never grows past its
+   * first barracks.
+   */
+  private reserve = { scrap: 0, lumen: 0 };
   readonly pid: PlayerId;
   private readonly profile: DifficultyProfile;
   private nextPushSupply: number;
@@ -97,10 +105,83 @@ export class AiController {
 
     this.manageRelocation(w, info, myBuildings);
     this.manageEconomy(w, info, myBuildings, workers);
+    this.balanceGathering(w, myUnits, myBuildings);
+    this.resumeSites(w, myUnits, myBuildings);
     this.manageConstruction(w, info, myBuildings, idleWorkers);
     this.manageArmyProduction(w, info, myBuildings);
     this.manageAggression(w, myUnits, armySupply);
     this.defendHome(w, myUnits, myBuildings);
+  }
+
+  // -- abandoned sites -----------------------------------------------------
+
+  /**
+   * Sends a worker back to any foundation nobody is building. A builder can
+   * be killed or pulled away, and without this the site sits half-finished
+   * for the rest of the match, its cost already spent.
+   */
+  private resumeSites(w: World, units: Entity[], buildings: Entity[]): void {
+    if (w.tick % TICK_RATE !== 0) return;
+    for (const site of buildings) {
+      if (!site.underConstruction) continue;
+      const staffed = units.some((u) => u.order.kind === 'build' && u.order.targetId === site.id);
+      if (staffed) continue;
+      let best: Entity | null = null;
+      let bestD = Infinity;
+      for (const u of units) {
+        if (!unitDef(u.defId).worker || u.cargo > 0) continue;
+        if (u.order.kind !== 'harvest' && u.order.kind !== 'idle') continue;
+        const d = Math.hypot(u.x - site.x, u.y - site.y);
+        if (d < bestD) { bestD = d; best = u; }
+      }
+      if (!best) return;
+      best.order.kind = 'build';
+      best.order.targetId = site.id;
+      best.path = [];
+      best.pathIdx = 0;
+    }
+  }
+
+  // -- gathering -----------------------------------------------------------
+
+  /**
+   * Keeps roughly a quarter of the workforce on lumen. New workers all go to
+   * the nearest field, which is nearly always scrap, so without this the AI
+   * never banks the lumen that tech, siege and aircraft need.
+   */
+  private balanceGathering(w: World, units: Entity[], buildings: Entity[]): void {
+    if (w.tick % (TICK_RATE * 2) !== 0) return;
+    const miners = units.filter((e) => unitDef(e.defId).worker && e.order.kind === 'harvest');
+    if (miners.length < 6) return;
+    // Enough banked: let the lumen crew shrink back through normal churn.
+    if (w.players[this.pid].lumen > 300) return;
+    const onLumen = miners.filter((e) => w.get(e.nodeId)?.resKind === 'lumen').length;
+    const wanted = Math.max(2, Math.floor(miners.length / 4));
+    if (onLumen >= wanted) return;
+
+    const bases = buildings.filter((b) => buildingDef(b.defId).isHQ && !b.underConstruction);
+    let field: Entity | null = null;
+    let best = TILE * 14;
+    for (const e of w.entities) {
+      if (!e.alive || e.kind !== EKind.Resource || e.resKind !== 'lumen' || e.amount <= 0) continue;
+      for (const b of bases) {
+        const d = Math.hypot(e.x - b.x, e.y - b.y);
+        if (d < best) { best = d; field = e; }
+      }
+    }
+    if (!field) return;
+
+    // Move scrap miners that are empty-handed, so no cargo is thrown away.
+    let need = wanted - onLumen;
+    for (const m of miners) {
+      if (need <= 0) break;
+      if (m.cargo > 0 || w.get(m.nodeId)?.resKind === 'lumen') continue;
+      m.nodeId = field.id;
+      m.order.targetId = field.id;
+      m.path = [];
+      m.pathIdx = 0;
+      need--;
+    }
   }
 
   // -- relocation ----------------------------------------------------------
@@ -160,12 +241,9 @@ export class AiController {
     me: { scrap: number; lumen: number },
     buildings: Entity[],
     info: (typeof FACTIONS)[keyof typeof FACTIONS],
-  ): boolean {
+  ): 'urgent' | 'due' | false {
     const bases = buildings.filter((b) => b.defId === info.hq).length;
     if (bases >= 3) return false;
-    const hqDef = buildingDef(info.hq);
-    // Leave enough behind to keep producing while the expansion is raised.
-    if (me.scrap < hqDef.costScrap + 220) return false;
 
     let homeLeft = 0;
     for (const b of buildings) {
@@ -173,8 +251,10 @@ export class AiController {
       homeLeft += this.resourcesWithin(w, b.x, b.y, TILE * 11);
     }
     const thin = homeLeft < 2600 * bases;
-    const rich = me.scrap > hqDef.costScrap + 700;
-    return thin || rich;
+    // Take a second base by mid-game even if home is still rich; a third
+    // only once the mines run low.
+    if (thin) return 'urgent';
+    return bases < 2 && w.tick > TICK_RATE * 60 * 5 ? 'due' : false;
   }
 
   /** A build site beside the best unworked resource cluster. */
@@ -291,12 +371,16 @@ export class AiController {
       want = info.supplyBuilding;
     } else if (built(info.militaryBuilding) === 0) {
       want = info.militaryBuilding;
+    } else if (this.wantsExpansion(w, me, buildings, info) === 'urgent') {
+      // A mined-out base comes before anything else: nothing else can be
+      // paid for without new fields.
+      want = info.hq;
     } else if (
       built(info.militaryBuilding) < this.profile.maxProductionBuildings &&
-      me.scrap > 320
+      built(info.techBuilding) > 0
     ) {
       want = info.militaryBuilding;
-    } else if (built(info.techBuilding) === 0 && me.scrap > 240 && me.lumen > 90) {
+    } else if (built(info.techBuilding) === 0) {
       want = info.techBuilding;
     } else if (this.wantsExpansion(w, me, buildings, info)) {
       want = info.hq;
@@ -306,9 +390,13 @@ export class AiController {
       want = info.supplyBuilding;
     }
 
+    this.reserve = { scrap: 0, lumen: 0 };
     if (!want) return;
     const def = buildingDef(want);
-    if (!w.canAfford(this.pid, def.costScrap, def.costLumen)) return;
+    if (!w.canAfford(this.pid, def.costScrap, def.costLumen)) {
+      this.reserve = { scrap: def.costScrap, lumen: def.costLumen };
+      return;
+    }
     if (def.requires && !w.hasCompleted(this.pid, def.requires)) return;
 
     const hq = buildings.find((b) => b.defId === info.hq);
@@ -382,22 +470,57 @@ export class AiController {
     buildings: Entity[],
   ): void {
     const me = w.players[this.pid];
+    // Melee and artillery are dead weight against aircraft, so once the enemy
+    // fields any, only build what can shoot back.
+    const enemyAir = w.entities.some(
+      (e) => e.alive && e.kind === EKind.Unit && w.isHostile(this.pid, e.owner) && unitDef(e.defId).flying,
+    );
+    let healers = 0;
+    let armySize = 0;
+    for (const e of w.entities) {
+      if (!e.alive || e.owner !== this.pid || e.kind !== EKind.Unit) continue;
+      const u = unitDef(e.defId);
+      if (u.worker) continue;
+      armySize++;
+      if (u.heals) healers++;
+    }
     for (const b of buildings) {
       if (b.underConstruction) continue;
       const def = buildingDef(b.defId);
       if (def.isHQ || def.produces.length === 0) continue;
       if (b.queue.length >= 2) continue;
 
-      // Prefer the expensive unit when the bank allows it, otherwise spam line
-      // infantry so the AI is never sitting on idle production.
-      const options = [...def.produces].sort(
-        (a, c) => unitDef(c).costScrap - unitDef(a).costScrap,
-      );
-      for (const id of options) {
+      // Spare cash goes into the forge upgrades before more bodies.
+      if (me.scrap > 450 && me.lumen > 160) {
+        const ups = def.produces.filter((id) => unitDef(id).role === 'Upgrade');
+        if (ups.some((id) => enqueueUnit(w, b, id).ok)) continue;
+      }
+
+      let options = def.produces.filter((id) => {
         const u = unitDef(id);
-        const rich = me.scrap > u.costScrap * 2 && me.lumen >= u.costLumen;
-        if (!rich && id !== options[options.length - 1]) continue;
-        if (enqueueUnit(w, b, id).ok) break;
+        if (u.role === 'Upgrade' || u.worker) return false;
+        if (u.heals && healers * 6 > armySize) return false;
+        return !enemyAir || u.flying || (u.ranged && u.role !== 'Siege');
+      });
+      if (options.length === 0) options = def.produces.filter((id) => unitDef(id).role !== 'Upgrade');
+      if (options.length === 0) continue;
+
+      // Rotate through the menu so armies come out mixed rather than all one
+      // type. Waiting on the picked unit (instead of grabbing whatever is
+      // cheapest) is what keeps the mix honest.
+      options.sort((a, c) => unitDef(a).costScrap - unitDef(c).costScrap);
+      const spare = (id: string) => {
+        const u = unitDef(id);
+        return me.scrap - u.costScrap >= this.reserve.scrap && me.lumen - u.costLumen >= this.reserve.lumen;
+      };
+      const turn = this.trainTurn.get(b.id) ?? 0;
+      const pick = options[turn % options.length];
+      // Lumen comes in slowly; if this pick needs more than is banked, move
+      // on rather than stall the building. Short on scrap, just wait.
+      if (me.lumen < unitDef(pick).costLumen) {
+        this.trainTurn.set(b.id, turn + 1);
+      } else if (spare(pick) && enqueueUnit(w, b, pick).ok) {
+        this.trainTurn.set(b.id, turn + 1);
       }
     }
   }

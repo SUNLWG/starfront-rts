@@ -1346,3 +1346,55 @@ describe('expansions', () => {
     expect(expanded, 'AI never built a second base despite a dead start').toBe(true);
   });
 });
+
+describe('air units', () => {
+  /** An empty duel with the spatial hash rebuilt after hand-placed units. */
+  const arena = () => {
+    const w = duel(4242, 'concord', 'tessellate');
+    for (const e of w.entities) if (e.kind === EKind.Unit) w.kill(e);
+    return w;
+  };
+  const reindex = (w: ReturnType<typeof duel>) => {
+    w.spatial.clear();
+    for (const e of w.entities) if (e.alive) w.spatial.insert(e.id, e.x, e.y);
+  };
+
+  it('flies straight over terrain that blocks ground units', () => {
+    const w = arena();
+    const cx = Math.floor(w.grid.w / 2);
+    const cy = Math.floor(w.grid.h / 2);
+    // A solid wall across the whole map between start and goal.
+    w.grid.setBlocked(cx, 0, 1, w.grid.h, true);
+    const sx = (cx - 6) * TILE, gx = (cx + 6) * TILE, y = cy * TILE;
+    const kestrel = w.spawnUnit('kestrel', 1, sx, y);
+    applyCommand(w, 1, { k: 'order', ids: [kestrel.id], x: gx, y, targetId: -1, attackMove: false });
+    const ticks = Math.ceil(((gx - sx) / unitDef('kestrel').speed) * 30) + 15;
+    for (let i = 0; i < ticks; i++) stepWorld(w, []);
+    expect(Math.abs(kestrel.x - gx), 'kestrel should cross the wall').toBeLessThan(TILE);
+    expect(Math.abs(kestrel.y - y), 'and should not detour around it').toBeLessThan(TILE);
+  });
+
+  it('cannot be targeted by melee or siege, but can by rifles', () => {
+    const w = arena();
+    const x = 30 * TILE, y = 30 * TILE;
+    const air = w.spawnUnit('mirage', 2, x + 20, y);
+    const melee = w.spawnUnit('scorcher', 1, x, y);
+    const siege = w.spawnUnit('warden', 1, x - 40, y);
+    const rifle = w.spawnUnit('lancer', 1, x, y + 20);
+    reindex(w);
+    expect(acquireTarget(w, melee, unitDef('scorcher'), TILE * 6)).toBeNull();
+    expect(acquireTarget(w, siege, unitDef('warden'), TILE * 10)).toBeNull();
+    expect(acquireTarget(w, rifle, unitDef('lancer'), TILE * 6)?.id).toBe(air.id);
+  });
+
+  it('drops an explicit attack order a unit cannot carry out', () => {
+    const w = arena();
+    const air = w.spawnUnit('kite', 2, 30 * TILE, 30 * TILE);
+    const melee = w.spawnUnit('rambler', 1, 26 * TILE, 30 * TILE);
+    reindex(w);
+    applyCommand(w, 1, { k: 'order', ids: [melee.id], x: air.x, y: air.y, targetId: air.id, attackMove: false });
+    for (let i = 0; i < 5; i++) stepWorld(w, []);
+    expect(melee.order.kind).toBe('idle');
+    expect(air.hp).toBe(unitDef('kite').hp);
+  });
+});

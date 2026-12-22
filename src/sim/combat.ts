@@ -18,6 +18,22 @@ function threatScore(w: World, e: Entity): number {
   return def.worker ? 2 : 4;
 }
 
+/** True when the target is airborne. */
+function airborne(e: Entity): boolean {
+  return e.kind === EKind.Unit && unitDef(e.defId).flying === true;
+}
+
+/**
+ * Whether an attacker can engage a target at all. Melee arms cannot reach
+ * aircraft, and artillery cannot track them; rifles, turrets and other
+ * aircraft can. A null def means a structure, which always can.
+ */
+export function canEngage(def: UnitDef | null, target: Entity): boolean {
+  if (!def || !airborne(target)) return true;
+  if (def.flying) return true;
+  return def.ranged && def.role !== 'Siege';
+}
+
 /**
  * Finds the best enemy inside `radius`.
  *
@@ -27,7 +43,7 @@ function threatScore(w: World, e: Entity): number {
 export function acquireTarget(
   w: World,
   e: Entity,
-  _def: UnitDef | null,
+  def: UnitDef | null,
   radius: number,
 ): Entity | null {
   if (e.owner === 0) return null;
@@ -40,6 +56,7 @@ export function acquireTarget(
     if (!other || !other.alive) continue;
     if (!w.isHostile(e.owner, other.owner)) continue;
     if (other.kind === EKind.Resource) continue;
+    if (!canEngage(def, other)) continue;
     const d = w.edgeDist(e, other);
     if (d > radius) continue;
     const score = threatScore(w, other) * 1000 - d;
@@ -54,6 +71,7 @@ export function acquireTarget(
 /** Fires if the cooldown is up and the target is in range. */
 export function tryAttack(w: World, e: Entity, def: UnitDef, target: Entity): boolean {
   if (e.attackCd > 0) return false;
+  if (!canEngage(def, target)) return false;
   const gap = w.edgeDist(e, target);
   if (gap > def.range) return false;
 
