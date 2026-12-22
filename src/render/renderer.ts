@@ -12,10 +12,11 @@ import { FOG_EXPLORED, FOG_INTERVAL, FOG_UNSEEN, FOG_VISIBLE } from '../sim/fog'
 import { EKind } from '../sim/types';
 import type { Effect, Entity, PlayerId } from '../sim/types';
 import type { World } from '../sim/world';
+import { drawStructure } from './structures';
+import { groundShadow } from './structures/common';
 import { Camera } from './camera';
 import {
-  drawBuildingShape,
-  drawResourceShape,
+    drawResourceShape,
   drawUnitShape,
   lookForRole,
 } from './shapes';
@@ -611,6 +612,7 @@ export class Renderer {
 
     ctx.save();
     ctx.translate(bx, by);
+    const art = { look: lookForRole(def.role), w, h, pal, phase, facing: e.facing, walking: moving };
 
     if (e.underConstruction) {
       // Foundations render as a dashed outline that fills in with progress.
@@ -626,11 +628,11 @@ export class Renderer {
       ctx.beginPath();
       ctx.rect(-w / 2, h / 2 - fill, w, fill);
       ctx.clip();
-      drawBuildingShape(ctx, lookForRole(def.role), w, h, pal, style, phase);
+      drawStructure(ctx, style, { ...art, facing: 0 });
       ctx.restore();
     } else {
-      if (def.attack) ctx.rotate(e.facing);
-      drawBuildingShape(ctx, lookForRole(def.role), w, h, pal, style, phase);
+      groundShadow(ctx, w, h);
+      drawStructure(ctx, style, art);
     }
     ctx.restore();
 
