@@ -10,7 +10,14 @@ import { FACTIONS, FACTION_IDS, buildingDef, opposingFaction, parseFaction, unit
 import { createMatch } from './sim/mapgen';
 import type { MapType } from './sim/mapgen';
 import { activeSlots, applyTeamPreset, defaultSlotName, defaultSlots, toPlayerSetups } from './sim/match';
-import { evaluateObjective, markCompleted, missionById } from './sim/campaign';
+import {
+  evaluateObjective,
+  markCompleted,
+  missionById,
+  prepareMissionWorld,
+  transmissionsDue,
+} from './sim/campaign';
+import type { ObjectiveMemory } from './sim/campaign';
 import type { Mission } from './sim/campaign';
 import type { MatchConfig, Slot, TeamPreset } from './sim/match';
 import type { FactionId } from './sim/types';
@@ -138,6 +145,7 @@ class Game {
       players: toPlayerSetups(config),
       mapType: config.mapType,
     });
+    if (this.mission) prepareMissionWorld(this.world, this.mission, config.localPid);
 
     // Every AI slot gets a controller; human slots are driven by input or net.
     this.ais = activeSlots(config)
@@ -172,6 +180,8 @@ class Game {
       onAnchor: (b) => this.submit({ k: 'anchor', bid: b.id }),
       onCancelPhase: (b) => this.submit({ k: 'cancelPhase', bid: b.id }),
     });
+
+    this.hud.setDebrief(this.mission?.debrief ?? null);
 
     this.alarmEl = document.getElementById('alarm');
     this.resize();
@@ -865,7 +875,15 @@ class Game {
       return;
     }
 
-    const state = evaluateObjective(this.world, PID, mission.objective, this.world.tick);
+    // Radio chatter. checkMission runs every few ticks, so look back over the
+    // whole gap rather than only at this exact tick.
+    for (const t of transmissionsDue(mission, this.lastRadioTick, this.world.tick)) {
+      this.hud.showTransmission(t.from, t.text);
+      this.audio.play('alert');
+    }
+    this.lastRadioTick = this.world.tick;
+
+    const state = evaluateObjective(this.world, PID, mission.objective, this.world.tick, this.objectiveMemory);
     this.objectiveProgress = state.progress;
     if (state.complete) {
       this.missionOutcome = 'won';
@@ -878,6 +896,8 @@ class Game {
   }
 
   private objectiveProgress = '';
+  private lastRadioTick = 0;
+  private objectiveMemory: ObjectiveMemory = {};
 
   private verifyChecksum(): void {
     if (this.net.isSolo) return;

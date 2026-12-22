@@ -63,6 +63,21 @@ export class Hud {
   /** Current mission objective, or null in a skirmish. */
   private objective: { text: string; progress: string } | null = null;
 
+  /** Radio chatter on screen, and the tick it stops showing. */
+  private transmission: { from: string; text: string; until: number } | null = null;
+  /** Campaign debrief for the victory screen. */
+  private debrief: string | null = null;
+
+  showTransmission(from: string, text: string): void {
+    // Long lines stay up longer: roughly reading speed, never under 8 seconds.
+    const seconds = Math.max(8, text.length / 14);
+    this.transmission = { from, text, until: this.world.tick + Math.round(seconds * TICK_RATE) };
+  }
+
+  setDebrief(text: string | null): void {
+    this.debrief = text;
+  }
+
   setObjective(o: { text: string; progress: string } | null): void {
     this.objective = o;
   }
@@ -430,8 +445,12 @@ export class Hud {
       .filter((n) => n.player === this.pid || n.player === 0)
       .filter((n) => w.tick - n.tick < TICK_RATE * 5)
       .slice(-3);
+    const t = this.transmission && w.tick < this.transmission.until ? this.transmission : null;
+    const radio = t
+      ? `<div class="radio"><b>${escapeHtml(t.from)}</b><span>${escapeHtml(t.text)}</span></div>`
+      : '';
     this.noticeEl.innerHTML =
-      this.objectiveHtml() + recent.map((n) => `<div>${escapeHtml(n.text)}</div>`).join('');
+      this.objectiveHtml() + radio + recent.map((n) => `<div>${escapeHtml(n.text)}</div>`).join('');
   }
 
   private renderBanner(): void {
@@ -492,6 +511,7 @@ export class Hud {
     this.bannerEl.innerHTML = `
       <h1>${won ? 'Victory' : 'Defeat'}</h1>
       <p>${subtitle}</p>
+      ${won && this.debrief ? `<p class="debrief">${escapeHtml(this.debrief)}</p>` : ''}
       <div class="summary">
         <span>Scrap mined <b>${me.scrapMined}</b></span>
         <span>Lumen mined <b>${me.lumenMined}</b></span>

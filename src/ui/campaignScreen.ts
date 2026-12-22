@@ -1,14 +1,16 @@
 import {
-  CAMPAIGN,
+  CAMPAIGNS,
   completedMissions,
   isUnlocked,
+  missionToConfig,
   resetCampaign,
 } from '../sim/campaign';
 import type { Mission } from '../sim/campaign';
-import { FACTIONS } from '../sim/defs';
-import type { MatchConfig, Slot } from '../sim/match';
-import { defaultSlotName, defaultSlots } from '../sim/match';
-import type { PlayerId } from '../sim/types';
+import { FACTIONS, FACTION_IDS } from '../sim/defs';
+import type { MatchConfig } from '../sim/match';
+import type { FactionId } from '../sim/types';
+
+export { missionToConfig };
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) =>
@@ -16,54 +18,17 @@ function escapeHtml(s: string): string {
   );
 }
 
-/**
- * Turns a mission into a playable roster.
- *
- * The player is always slot 1 so the rest of the game — camera, HUD, fog —
- * needs no special case for campaign play. Enemies take the slots after, each
- * on its own team, which is what makes a two-rival mission a genuine
- * three-way rather than the player against a coalition.
- */
-export function missionToConfig(m: Mission): MatchConfig {
-  const slots: Slot[] = defaultSlots().map((s) => ({ ...s, kind: 'closed' as const }));
-  slots[0] = {
-    ...slots[0],
-    kind: 'human',
-    faction: m.faction,
-    team: 1,
-    name: 'You',
-  };
-  m.enemies.forEach((e, i) => {
-    const id = (i + 2) as PlayerId;
-    slots[i + 1] = {
-      ...slots[i + 1],
-      id,
-      kind: 'ai',
-      faction: e.faction,
-      team: i + 2,
-      aiDifficulty: e.difficulty,
-      name: defaultSlotName(id, 'ai', e.difficulty),
-    };
-  });
-
-  return {
-    seed: m.seed,
-    mapType: m.mapType,
-    localPid: 1,
-    slots,
-    missionId: m.id,
-  };
-}
-
 export interface CampaignScreenHooks {
   onLaunch(config: MatchConfig): void;
 }
 
-/** The mission list and briefing panel. */
+/** Faction tabs, the chosen faction's mission list, and the briefing panel. */
 export class CampaignScreen {
+  private faction: FactionId = FACTION_IDS[0];
   private selected = 0;
   /** Set once the player clicks a mission, so auto-advance stops overriding them. */
   private userPicked = false;
+  private readonly tabs: HTMLElement;
 
   constructor(
     private readonly list: HTMLElement,
@@ -71,6 +36,11 @@ export class CampaignScreen {
     resetBtn: HTMLElement | null,
     private readonly hooks: CampaignScreenHooks,
   ) {
+    this.tabs = document.createElement('div');
+    this.tabs.className = 'campaign-tabs';
+    this.tabs.setAttribute('role', 'tablist');
+    list.parentElement?.parentElement?.insertBefore(this.tabs, list.parentElement);
+
     resetBtn?.addEventListener('click', () => {
       resetCampaign();
       this.selected = 0;
@@ -82,18 +52,21 @@ export class CampaignScreen {
   /** Re-reads saved progress and repaints. Call every time the screen opens. */
   render(): void {
     const done = completedMissions();
+    const missions = CAMPAIGNS[this.faction];
 
     // Until the player picks a mission themselves, follow their progress:
     // open on the first one they have not finished. Without this, returning
     // from a win leaves the briefing sitting on the mission just completed.
     if (!this.userPicked) {
-      const next = CAMPAIGN.findIndex((m) => !done.has(m.id));
-      this.selected = next >= 0 ? next : CAMPAIGN.length - 1;
+      const next = missions.findIndex((m) => !done.has(m.id));
+      this.selected = next >= 0 ? next : missions.length - 1;
     }
 
+    this.renderTabs(done);
+
     this.list.innerHTML = '';
-    CAMPAIGN.forEach((m, i) => {
-      const unlocked = isUnlocked(i, done);
+    missions.forEach((m, i) => {
+      const unlocked = isUnlocked(m, done);
       const complete = done.has(m.id);
       const li = document.createElement('li');
       li.className = [
@@ -124,14 +97,43 @@ export class CampaignScreen {
       this.list.append(li);
     });
 
-    this.renderBriefing(done);
+    this.renderBriefing(missions[this.selected], done);
   }
 
-  private renderBriefing(done: Set<string>): void {
-    const m = CAMPAIGN[this.selected];
-    if (!m) return;
-    const unlocked = isUnlocked(this.selected, done);
+  private renderTabs(done: Set<string>): void {
+    this.tabs.innerHTML = '';
+    for (const id of FACTION_IDS) {
+      const missions = CAMPAIGNS[id];
+      const finished = missions.filter((m) => done.has(m.id)).length;
+      const tab = document.createElement('button');
+      tab.className = `campaign-tab ${id}${id === this.faction ? ' active' : ''}`;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(id === this.faction));
+      tab.innerHTML = `
+        <b>${escapeHtml(FACTIONS[id].name)}</b>
+        <small>${finished} / ${missions.length} missions</small>
+      `;
+      tab.addEventListener('click', () => {
+        if (this.faction === id) return;
+        this.faction = id;
+        this.userPicked = false;
+        this.render();
+      });
+      this.tabs.append(tab);
+    }
+  }
+
+  private renderBriefing(m: Mission | undefined, done: Set<string>): void {
+    if (!m) {
+      this.briefing.innerHTML = '';
+      return;
+    }
+    const unlocked = isUnlocked(m, done);
     const faction = FACTIONS[m.faction];
+    const sides = [
+      `Rivals · ${m.enemies.length}`,
+      ...(m.allies?.length ? [`Allies · ${m.allies.length}`] : []),
+    ];
 
     this.briefing.innerHTML = `
       <div class="b-faction ${m.faction}">${escapeHtml(faction.name)}</div>
@@ -147,7 +149,7 @@ export class CampaignScreen {
       </div>
       <div class="b-meta">
         <span>Map · ${escapeHtml(m.mapType)}</span>
-        <span>Rivals · ${m.enemies.length}</span>
+        ${sides.map((s) => `<span>${s}</span>`).join('')}
       </div>
       <button id="launch" class="launch"${unlocked ? '' : ' disabled'}>
         ${unlocked ? 'Launch mission →' : 'Finish the mission before this one'}

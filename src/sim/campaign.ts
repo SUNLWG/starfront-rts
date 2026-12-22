@@ -1,9 +1,15 @@
 import type { AiDifficulty } from './ai';
-import { buildingDef } from './defs';
+import { TILE } from '../engine/grid';
+import { buildingDef, unitDef } from './defs';
 import type { MapType } from './mapgen';
+import type { MatchConfig, Slot } from './match';
+import { defaultSlotName, defaultSlots } from './match';
 import { EKind, TICK_RATE } from './types';
 import type { FactionId, PlayerId } from './types';
 import type { World } from './world';
+import { CONCORD_CAMPAIGN } from './campaigns/concord';
+import { TESSELLATE_CAMPAIGN } from './campaigns/tessellate';
+import { WAYFARER_CAMPAIGN } from './campaigns/wayfarer';
 
 /**
  * What a mission asks of the player.
@@ -19,12 +25,30 @@ export type Objective =
   | { kind: 'destroyAll'; text: string }
   /** Stay alive for a stretch. Teaches defence without demanding a push. */
   | { kind: 'survive'; text: string; seconds: number }
-  /** Own this many completed structures of a type. */
-  | { kind: 'build'; text: string; defId: string; count: number }
+  /** Own this many completed structures of a type, and optionally this many workers. */
+  | { kind: 'build'; text: string; defId: string; count: number; workers?: number }
   /** Mine a cumulative total, so the player must expand rather than turtle. */
   | { kind: 'gather'; text: string; scrap: number }
-  /** Finish one specific structure — a decapitation, not a cleanup. */
-  | { kind: 'destroyHQ'; text: string };
+  /** Level every enemy headquarters — a decapitation, not a cleanup. */
+  | { kind: 'destroyHQ'; text: string }
+  /** Field an army of at least this much supply at one moment. */
+  | { kind: 'army'; text: string; supply: number }
+  /**
+   * Destroy every enemy structure with this role ('Tech', 'Military',
+   * 'Defence', 'Supply'). A surgical strike rather than a full war.
+   */
+  | { kind: 'destroyRole'; text: string; role: string }
+  /** Anchor a headquarters at least this many tiles from where it started. */
+  | { kind: 'relocate'; text: string; tiles: number };
+
+/** A line of radio chatter that plays at a set point in a mission. */
+export interface Transmission {
+  /** Seconds after the mission starts. */
+  at: number;
+  /** Who is speaking, e.g. "Marshal Oduya". */
+  from: string;
+  text: string;
+}
 
 export interface Mission {
   id: string;
@@ -38,113 +62,87 @@ export interface Mission {
   briefing: string[];
   objective: Objective;
   enemies: { faction: FactionId; difficulty: AiDifficulty }[];
+  /** AI players fighting on the player's side. */
+  allies?: { faction: FactionId; difficulty: AiDifficulty }[];
+  /** Story beats delivered over the radio during play. */
+  transmissions?: Transmission[];
+  /** Shown on the victory screen: what the win meant for the story. */
+  debrief?: string;
   /** A head start, where the mission wants the player past the opening. */
   startScrap?: number;
   startLumen?: number;
 }
 
-/**
- * Six missions, two per faction, ordered so each one introduces a single new
- * demand: build, then hold, then attack, then expand, then relocate, then all
- * of it at once.
- */
-export const CAMPAIGN: Mission[] = [
-  {
-    id: 'first-light',
-    name: 'First Light',
-    tagline: 'Raise a working base',
-    faction: 'concord',
-    mapType: 'ashfall',
-    seed: 1001,
-    briefing: [
-      'The relay fell quiet eleven days ago. Concord command assumes the worst and sends you to find out.',
-      'There is nothing hostile within marching distance yet. Use the quiet: put every drone on a scrap field and raise a Forge before anything changes.',
-    ],
-    objective: { kind: 'build', text: 'Build a Forge and reach 10 drones', defId: 'forge', count: 1 },
-    enemies: [{ faction: 'tessellate', difficulty: 'cadet' }],
-  },
-  {
-    id: 'hold-the-line',
-    name: 'Hold the Line',
-    tagline: 'Survive the counterattack',
-    faction: 'concord',
-    mapType: 'canyon',
-    seed: 1002,
-    briefing: [
-      'They know you are here now. The gorge has two crossings and you cannot hold both with what you have.',
-      'Pick one, wall it with Bulwarks, and keep your Lancers behind them. You do not need to win this — you need to still be standing when the relief column arrives.',
-    ],
-    objective: { kind: 'survive', text: 'Survive for four minutes', seconds: 240 },
-    enemies: [{ faction: 'tessellate', difficulty: 'veteran' }],
-    startScrap: 600,
-  },
-  {
-    id: 'the-lattice-wakes',
-    name: 'The Lattice Wakes',
-    tagline: 'Break the Concord foothold',
-    faction: 'tessellate',
-    mapType: 'ashfall',
-    seed: 1003,
-    briefing: [
-      'The lattice remembers this valley from before there was anything here to remember it.',
-      'Concord has planted a Depot on the archive. Shards outrange their Lancers — do not let the fight close. Break the Depot and the rest will leave on their own.',
-    ],
-    objective: { kind: 'destroyHQ', text: 'Destroy the Concord Depot' },
-    enemies: [{ faction: 'concord', difficulty: 'veteran' }],
-    startScrap: 500,
-  },
-  {
-    id: 'shardfall',
-    name: 'Shardfall',
-    tagline: 'Mine the contested seam',
-    faction: 'tessellate',
-    mapType: 'archipelago',
-    seed: 1004,
-    briefing: [
-      'The richest seam on the shelf sits on an island nobody can hold for long.',
-      'You are not here to win the ground, only to strip it. Expand onto the bridges, keep the motes working, and leave when the quota is met.',
-    ],
-    objective: { kind: 'gather', text: 'Mine 2,000 scrap', scrap: 2000 },
-    enemies: [{ faction: 'concord', difficulty: 'veteran' }],
-  },
-  {
-    id: 'nothing-is-home',
-    name: 'Nothing Is Home',
-    tagline: 'Walk the Caravan to open ground',
-    faction: 'wayfarer',
-    mapType: 'fortress',
-    seed: 1005,
-    briefing: [
-      'The seam under your wheels is finished. It has been finished for a week and everyone has been pretending otherwise.',
-      'Pack the Caravan and walk it. Press P to fold up, right-click where you want to stand, and press P again to anchor. It trains nothing and feeds nobody while it walks, so do not start the journey with an empty bank.',
-    ],
-    objective: { kind: 'gather', text: 'Mine 1,500 scrap after relocating', scrap: 1500 },
-    enemies: [{ faction: 'concord', difficulty: 'cadet' }],
-  },
-  {
-    id: 'last-ferry',
-    name: 'Last Ferry',
-    tagline: 'Hold the crossing for everyone still coming',
-    faction: 'wayfarer',
-    mapType: 'canyon',
-    seed: 1006,
-    briefing: [
-      'An ash storm is closing from the west. Concord wants the relay to guide its evacuation ships out. Tessellate says the relay is the last surviving record of the city underneath it.',
-      'You are carrying the power cell, which means for the next few minutes both of them need you alive and neither of them trusts you.',
-      'Hold the crossing. Everyone still walking is behind you.',
-    ],
-    objective: { kind: 'destroyAll', text: 'Outlast both rivals' },
-    enemies: [
-      { faction: 'concord', difficulty: 'veteran' },
-      { faction: 'tessellate', difficulty: 'veteran' },
-    ],
-    startScrap: 700,
-    startLumen: 200,
-  },
-];
+/** One story campaign per faction, each in play order. */
+export const CAMPAIGNS: Record<FactionId, Mission[]> = {
+  concord: CONCORD_CAMPAIGN,
+  tessellate: TESSELLATE_CAMPAIGN,
+  wayfarer: WAYFARER_CAMPAIGN,
+};
+
+/** Every mission, flat, for lookups by id. */
+export const CAMPAIGN: Mission[] = [...CONCORD_CAMPAIGN, ...TESSELLATE_CAMPAIGN, ...WAYFARER_CAMPAIGN];
 
 export function missionById(id: string): Mission | undefined {
   return CAMPAIGN.find((m) => m.id === id);
+}
+
+/**
+ * Turns a mission into a playable roster.
+ *
+ * The player is always slot 1 so the rest of the game — camera, HUD, fog —
+ * needs no special case for campaign play. Allies join team 1; each enemy
+ * gets its own team, which is what makes a two-rival mission a genuine
+ * three-way rather than the player against a coalition.
+ */
+export function missionToConfig(m: Mission): MatchConfig {
+  const slots: Slot[] = defaultSlots().map((s) => ({ ...s, kind: 'closed' as const }));
+  slots[0] = { ...slots[0], kind: 'human', faction: m.faction, team: 1, name: 'You' };
+  let next = 1;
+  const add = (e: { faction: FactionId; difficulty: AiDifficulty }, team: number) => {
+    const id = (next + 1) as PlayerId;
+    slots[next] = {
+      ...slots[next],
+      id,
+      kind: 'ai',
+      faction: e.faction,
+      team,
+      aiDifficulty: e.difficulty,
+      name: defaultSlotName(id, 'ai', e.difficulty),
+    };
+    next++;
+  };
+  for (const a of m.allies ?? []) add(a, 1);
+  m.enemies.forEach((e, i) => add(e, i + 2));
+
+  return { seed: m.seed, mapType: m.mapType, localPid: 1, slots, missionId: m.id };
+}
+
+/**
+ * Applies a mission's starting conditions to a freshly generated world.
+ * Runs identically on every client before the first tick.
+ */
+export function prepareMissionWorld(w: World, m: Mission, pid: PlayerId): void {
+  const p = w.players[pid];
+  if (m.startScrap !== undefined) p.scrap = m.startScrap;
+  if (m.startLumen !== undefined) p.lumen = m.startLumen;
+}
+
+/** Transmissions whose time falls in (prevTick, tick]. */
+export function transmissionsDue(m: Mission, prevTick: number, tick: number): Transmission[] {
+  return (m.transmissions ?? []).filter((t) => {
+    const at = Math.round(t.at * TICK_RATE);
+    return at > prevTick && at <= tick;
+  });
+}
+
+/**
+ * What an objective needs to remember between checks. Kept by the caller,
+ * outside the world, so evaluation still never writes to the simulation.
+ */
+export interface ObjectiveMemory {
+  /** destroyRole: an enemy structure of the role has existed at some point. */
+  roleSeen?: boolean;
 }
 
 export interface ObjectiveState {
@@ -164,6 +162,7 @@ export function evaluateObjective(
   pid: PlayerId,
   obj: Objective,
   elapsedTicks: number,
+  memory: ObjectiveMemory = {},
 ): ObjectiveState {
   switch (obj.kind) {
     case 'survive': {
@@ -178,16 +177,18 @@ export function evaluateObjective(
     }
     case 'build': {
       const have = w.countOwned(pid, obj.defId, false);
-      const info = w.players[pid];
-      const workers = w.entities.filter(
-        (e) => e.alive && e.owner === pid && e.kind === EKind.Unit && w.unitDefOf(e)?.worker,
-      ).length;
-      void info;
-      const structureDone = have >= obj.count;
-      const workersDone = workers >= 10;
+      const needWorkers = obj.workers ?? 0;
+      let workers = 0;
+      for (const e of w.entities) {
+        if (e.alive && e.owner === pid && e.kind === EKind.Unit && unitDef(e.defId).worker) workers++;
+      }
+      const name = buildingDef(obj.defId).name;
       return {
-        progress: `${buildingDef(obj.defId).name} ${have}/${obj.count} · workers ${workers}/10`,
-        complete: structureDone && workersDone,
+        progress:
+          needWorkers > 0
+            ? `${name} ${have}/${obj.count} · workers ${workers}/${needWorkers}`
+            : `${name} ${have}/${obj.count}`,
+        complete: have >= obj.count && workers >= needWorkers,
       };
     }
     case 'gather': {
@@ -195,6 +196,42 @@ export function evaluateObjective(
       return {
         progress: `${mined.toLocaleString()} / ${obj.scrap.toLocaleString()} scrap`,
         complete: mined >= obj.scrap,
+      };
+    }
+    case 'army': {
+      let supply = 0;
+      for (const e of w.entities) {
+        if (!e.alive || e.owner !== pid || e.kind !== EKind.Unit) continue;
+        const u = unitDef(e.defId);
+        if (!u.worker) supply += u.supply;
+      }
+      return { progress: `Army ${supply} / ${obj.supply}`, complete: supply >= obj.supply };
+    }
+    case 'destroyRole': {
+      let standing = 0;
+      for (const e of w.entities) {
+        if (!e.alive || e.kind !== EKind.Building || !w.isHostile(pid, e.owner)) continue;
+        if (buildingDef(e.defId).role === obj.role) standing++;
+      }
+      // Nobody owns one at the start, so "none standing" alone would count
+      // as a win before the enemy has built anything.
+      if (standing > 0) memory.roleSeen = true;
+      return {
+        progress: !memory.roleSeen ? 'None built yet' : standing === 0 ? 'Destroyed' : `${standing} still standing`,
+        complete: memory.roleSeen === true && standing === 0,
+      };
+    }
+    case 'relocate': {
+      const p = w.players[pid];
+      let best = 0;
+      for (const e of w.entities) {
+        if (!e.alive || e.owner !== pid || e.kind !== EKind.Building) continue;
+        if (!buildingDef(e.defId).isHQ || e.underConstruction || e.mobility !== 'anchored') continue;
+        best = Math.max(best, Math.hypot(e.x - p.startX, e.y - p.startY) / TILE);
+      }
+      return {
+        progress: `Base moved ${Math.floor(best)} / ${obj.tiles} tiles`,
+        complete: best >= obj.tiles,
       };
     }
     case 'destroyHQ': {
@@ -259,10 +296,12 @@ export function resetCampaign(): void {
 }
 
 /**
- * A mission is available once the one before it is done. The first is always
- * open, and finishing a mission never re-locks a later one.
+ * A mission is available once the one before it in the same faction's
+ * campaign is done. Each faction's first mission is always open, so the three
+ * stories can be played in any order.
  */
-export function isUnlocked(index: number, done: Set<string>): boolean {
-  if (index <= 0) return true;
-  return done.has(CAMPAIGN[index - 1].id);
+export function isUnlocked(m: Mission, done: Set<string>): boolean {
+  const list = CAMPAIGNS[m.faction];
+  const i = list.indexOf(m);
+  return i <= 0 || done.has(list[i - 1].id);
 }
