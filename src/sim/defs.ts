@@ -1314,7 +1314,21 @@ export const FACTION_IDS = Object.keys(FACTIONS) as FactionId[];
  */
 export function opposingFaction(self: FactionId, offset = 1): FactionId {
   const i = FACTION_IDS.indexOf(self);
+  // indexOf returning -1 would otherwise quietly hand back FACTION_IDS[0],
+  // turning a bad faction id into a plausible-looking opponent instead of a
+  // visible error.
+  if (i < 0) throw new Error(`Unknown faction: ${self}`);
   return FACTION_IDS[(i + offset) % FACTION_IDS.length];
+}
+
+/**
+ * Validates a faction id arriving from outside the type system — a DOM select
+ * value, a saved setting, a network message. An unchecked `as FactionId` cast
+ * flows an invalid string into FACTIONS[...] and throws deep inside map
+ * generation; this fails soft at the boundary instead.
+ */
+export function parseFaction(value: string | undefined | null): FactionId {
+  return FACTION_IDS.includes(value as FactionId) ? (value as FactionId) : FACTION_IDS[0];
 }
 
 // --- Economy tuning -------------------------------------------------------

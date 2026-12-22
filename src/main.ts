@@ -3,7 +3,7 @@ import { TILE, worldToTile } from './engine/grid';
 import { dist } from './engine/math';
 import { AiController } from './sim/ai';
 import type { AiDifficulty } from './sim/ai';
-import { FACTIONS, FACTION_IDS, buildingDef, opposingFaction, unitDef } from './sim/defs';
+import { FACTIONS, FACTION_IDS, buildingDef, opposingFaction, parseFaction, unitDef } from './sim/defs';
 import { createMatch } from './sim/mapgen';
 import type { MapType } from './sim/mapgen';
 import { activeSlots, defaultSlotName, defaultSlots, toPlayerSetups } from './sim/match';
@@ -886,7 +886,7 @@ function boot(): void {
   const mapSel = document.getElementById('maptype') as HTMLSelectElement | null;
   startBtn.addEventListener('click', () => {
     startGame(
-      factionSel.value as FactionId,
+      parseFaction(factionSel.value),
       diffSel.value as AiDifficulty,
       (mapSel?.value ?? 'ashfall') as MapType,
     );
@@ -957,7 +957,7 @@ function bootMultiplayer(): void {
         hidePanel();
         const factionSel = document.getElementById('faction') as HTMLSelectElement | null;
         const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;
-        const faction = (factionSel?.value ?? 'concord') as FactionId;
+        const faction = parseFaction(factionSel?.value);
         const diff = (diffSel?.value ?? 'veteran') as AiDifficulty;
         startGame(faction, diff);
       }, 800);
@@ -1011,9 +1011,16 @@ function bootMultiplayer(): void {
         hidePanel();
         const factionSel = document.getElementById('faction') as HTMLSelectElement | null;
         const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;
-        // Guest plays the other faction
-        const hostFaction = (factionSel?.value ?? 'concord') as FactionId;
-        const guestFaction: FactionId = opposingFaction(hostFaction);
+        // KNOWN LIMITATION: this reads the GUEST's own faction dropdown and
+        // derives an opponent from it — the host's actual pick is never sent
+        // over the data channel. With two factions the derived pair happened
+        // to agree; with three, host and guest can land on the same faction
+        // and build different rosters. This is one symptom of the deeper
+        // problem that the two clients run independent simulations rather
+        // than a shared lockstep one; both are fixed together when the match
+        // seed and roster are transmitted on connect.
+        const localPick = parseFaction(factionSel?.value);
+        const guestFaction: FactionId = opposingFaction(localPick);
         const diff = (diffSel?.value ?? 'veteran') as AiDifficulty;
         startGame(guestFaction, diff);
       }, 800);

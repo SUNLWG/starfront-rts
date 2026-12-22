@@ -656,7 +656,7 @@ export function drawUnitShape(
       const lw = Math.max(1, size * 0.14);
       ctx.lineWidth = lw;
       // Legs at 120° — two forward, one trailing.
-      ctx.strokeStyle = pal.dim;
+      ctx.strokeStyle = pal.edge; // legs read against dark ground
       ctx.lineWidth = size * 0.17;
       for (const a of [-2.2, 0.0, 2.2]) {
         const kx = Math.cos(a) * size * 0.72;
@@ -697,7 +697,7 @@ export function drawUnitShape(
       // Canopied rifleman: two folding legs under a stretched fabric awning.
       const lw = Math.max(1, size * 0.14);
       ctx.lineWidth = size * 0.14;
-      ctx.strokeStyle = pal.dim;
+      ctx.strokeStyle = pal.edge; // legs read against dark ground
       for (const oy of [-0.42, 0.42]) {
         ctx.beginPath();
         ctx.moveTo(-size * 0.1, oy * size * 0.5);
@@ -742,7 +742,7 @@ export function drawUnitShape(
       // Breacher: hunched frame striding on two heavy forward limbs.
       const lw = Math.max(1, size * 0.15);
       ctx.lineWidth = size * 0.2;
-      ctx.strokeStyle = pal.dim;
+      ctx.strokeStyle = pal.edge; // legs read against dark ground
       // Heavy forward legs, mid-stride (one extended, one gathered).
       ctx.beginPath();
       ctx.moveTo(size * 0.1, -size * 0.4);
@@ -792,7 +792,7 @@ export function drawUnitShape(
       const lw = Math.max(1, size * 0.13);
       ctx.lineWidth = lw;
       // Outrigger float and spar
-      ctx.strokeStyle = pal.dim;
+      ctx.strokeStyle = pal.edge; // legs read against dark ground
       ctx.lineWidth = size * 0.1;
       ctx.beginPath();
       ctx.moveTo(0, size * 0.2);
@@ -841,7 +841,7 @@ export function drawUnitShape(
     case 'lofter': {
       // Walking sling: tall A-frame with a counterweighted throwing arm.
       const lw = Math.max(1, size * 0.13);
-      ctx.strokeStyle = pal.dim;
+      ctx.strokeStyle = pal.edge; // legs read against dark ground
       ctx.lineWidth = size * 0.15;
       // Four splayed legs
       for (const [lx, ly] of [[-0.55, -0.8], [-0.55, 0.8], [0.5, -0.72], [0.5, 0.72]]) {
@@ -893,7 +893,7 @@ export function drawUnitShape(
     case 'tinker': {
       // Field mechanic: small walker with a canopy and two tool arms.
       const lw = Math.max(1, size * 0.13);
-      ctx.strokeStyle = pal.dim;
+      ctx.strokeStyle = pal.edge; // legs read against dark ground
       ctx.lineWidth = size * 0.13;
       for (const oy of [-0.5, 0.5]) {
         ctx.beginPath();
@@ -937,7 +937,7 @@ export function drawUnitShape(
     case 'braceback': {
       // Heavy walker braced to strike: front legs planted wide and dug in.
       const lw = Math.max(1, size * 0.15);
-      ctx.strokeStyle = pal.dim;
+      ctx.strokeStyle = pal.edge; // legs read against dark ground
       ctx.lineWidth = size * 0.22;
       // Planted front legs, angled forward into the ground.
       for (const oy of [-0.62, 0.62]) {
