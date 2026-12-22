@@ -1269,3 +1269,79 @@ describe('command hardening', () => {
     // ...which is exactly why isValidCommand gates the wire.
   });
 });
+
+describe('expansions', () => {
+  it('offers the headquarters in every faction build menu', () => {
+    for (const id of FACTION_IDS) {
+      const f = FACTIONS[id];
+      expect(f.buildMenu, `${id} cannot expand`).toContain(f.hq);
+    }
+  });
+
+  it('lets a player raise a second headquarters that works as a drop-off', () => {
+    const w = createMatch({
+      seed: 4242,
+      players: [
+        { id: 1, faction: 'concord', team: 1, isAI: false },
+        { id: 2, faction: 'tessellate', team: 2, isAI: true },
+      ],
+    });
+    const worker = w.entities.find((e) => e.owner === 1 && e.kind === EKind.Unit)!;
+    w.players[1].scrap = 3000;
+
+    // A field well away from home, with a legal footprint beside it.
+    const p = w.players[1];
+    const far = w.entities
+      .filter((e) => e.alive && e.kind === EKind.Resource && Math.hypot(e.x - p.startX, e.y - p.startY) > TILE * 18)
+      .sort((a, b) => Math.hypot(a.x - p.startX, a.y - p.startY) - Math.hypot(b.x - p.startX, b.y - p.startY))[0];
+    expect(far, 'map has no distant field to expand to').toBeTruthy();
+
+    let spot: { tx: number; ty: number } | null = null;
+    const ntx = Math.round(far.x / TILE);
+    const nty = Math.round(far.y / TILE);
+    for (let r = 3; r <= 8 && !spot; r++) {
+      for (let a = 0; a < 16; a++) {
+        const tx = Math.round(ntx + Math.cos((a / 16) * Math.PI * 2) * r) - 2;
+        const ty = Math.round(nty + Math.sin((a / 16) * Math.PI * 2) * r) - 2;
+        if (canPlaceBuilding(w, 1, 'depot', tx, ty, false).ok) { spot = { tx, ty }; break; }
+      }
+    }
+    expect(spot, 'no legal expansion site near a distant field').toBeTruthy();
+
+    expect(applyCommand(w, 1, { k: 'place', defId: 'depot', ...spot!, builder: worker.id }).ok).toBe(true);
+    const exp = w.entities.find((e) => e.alive && e.owner === 1 && e.defId === 'depot' && e.underConstruction)!;
+    exp.underConstruction = false;
+    exp.buildProgress = 1;
+    stepWorld(w, []);
+
+    expect(w.countOwned(1, 'depot')).toBe(2);
+    // The point of an expansion: workers at that field deliver there.
+    expect(w.nearestDropOff(1, far.x, far.y)?.id).toBe(exp.id);
+    // And it contributes supply like any other headquarters.
+    expect(w.players[1].supplyCap).toBe(20);
+  });
+
+  it('has the AI expand instead of starving on a spent start', () => {
+    const w = createMatch({
+      seed: 909,
+      players: [
+        { id: 1, faction: 'concord', team: 1, isAI: true },
+        { id: 2, faction: 'tessellate', team: 2, isAI: true },
+      ],
+    });
+    const ai = new AiController(1, 'warlord');
+    const hq = w.entities.find((e) => e.owner === 1 && e.defId === 'depot')!;
+    // Strip the home patch so expanding is the only way forward.
+    for (const e of w.entities) {
+      if (e.kind === EKind.Resource && Math.hypot(e.x - hq.x, e.y - hq.y) < TILE * 12) e.amount = 0;
+    }
+    w.players[1].scrap = 1400;
+
+    let expanded = false;
+    for (let i = 0; i < 4000 && !expanded; i++) {
+      stepWorld(w, [ai]);
+      if (w.countOwned(1, 'depot') > 1) expanded = true;
+    }
+    expect(expanded, 'AI never built a second base despite a dead start').toBe(true);
+  });
+});

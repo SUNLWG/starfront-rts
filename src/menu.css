@@ -2,8 +2,10 @@
   position: fixed;
   inset: 0;
   overflow-y: auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1.23fr) minmax(420px, 1fr);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(14px, 3vh, 44px) 16px;
   background: #181d1b;
   color: #f1edde;
   color-scheme: dark;
@@ -12,8 +14,12 @@
 .cover {
   position: relative;
   isolation: isolate;
-  min-height: 100%;
-  padding: clamp(24px, 3.7vw, 72px);
+  height: clamp(160px, 26vh, 290px);
+  padding: clamp(16px, 2.2vw, 30px);
+  margin-bottom: 16px;
+  border: 1px solid #4a5560;
+  border-radius: 2px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -32,10 +38,13 @@
   font: 1000 clamp(76px, 9.1vw, 180px)/.92 Impact, 'Arial Black', sans-serif;
   letter-spacing: -.055em;
   text-transform: uppercase;
-  color: #22231e;
+  color: #fff1d5;
+  text-shadow:
+    0 2px 6px rgba(14, 10, 7, 0.85),
+    0 0 26px rgba(14, 10, 7, 0.55);
 }
 .cover p {
-  margin: 18rem 0 0;
+  margin: auto 0 0;
   padding-left: 12px;
   border-left: 3px solid #f4ae75;
   font: 600 clamp(14px, 1.3vw, 20px)/1.4 var(--font);

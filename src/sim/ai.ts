@@ -147,6 +147,82 @@ export class AiController {
     beginPack(w, hq, this.pid);
   }
 
+  /**
+   * Whether to plant another headquarters.
+   *
+   * Two triggers: the ground around the existing bases is running out, or
+   * there is simply money spare. Both matter — the first keeps the AI alive
+   * past the opening, the second stops a rich AI sitting on one base while
+   * the map is free.
+   */
+  private wantsExpansion(
+    w: World,
+    me: { scrap: number; lumen: number },
+    buildings: Entity[],
+    info: (typeof FACTIONS)[keyof typeof FACTIONS],
+  ): boolean {
+    const bases = buildings.filter((b) => b.defId === info.hq).length;
+    if (bases >= 3) return false;
+    const hqDef = buildingDef(info.hq);
+    // Leave enough behind to keep producing while the expansion is raised.
+    if (me.scrap < hqDef.costScrap + 220) return false;
+
+    let homeLeft = 0;
+    for (const b of buildings) {
+      if (b.defId !== info.hq) continue;
+      homeLeft += this.resourcesWithin(w, b.x, b.y, TILE * 11);
+    }
+    const thin = homeLeft < 2600 * bases;
+    const rich = me.scrap > hqDef.costScrap + 700;
+    return thin || rich;
+  }
+
+  /** A build site beside the best unworked resource cluster. */
+  private findExpansionSpot(
+    w: World,
+    defId: string,
+    tw: number,
+    th: number,
+  ): { tx: number; ty: number } | null {
+    const hqs = w.entities.filter(
+      (e) => e.alive && e.owner === this.pid && e.kind === EKind.Building && buildingDef(e.defId).isHQ,
+    );
+    let best: { tx: number; ty: number } | null = null;
+    let bestScore = -Infinity;
+
+    for (const node of w.entities) {
+      if (!node.alive || node.kind !== EKind.Resource || node.amount <= 0) continue;
+      // Skip ground already being worked from an existing base.
+      if (hqs.some((b) => dist(b.x, b.y, node.x, node.y) < TILE * 12)) continue;
+      const cluster = this.resourcesWithin(w, node.x, node.y, TILE * 6);
+      if (cluster < 1500) continue;
+      const home = hqs[0];
+      const trek = home ? dist(home.x, home.y, node.x, node.y) / TILE : 0;
+      const score = cluster - trek * 55;
+      if (score <= bestScore) continue;
+
+      // Place beside the cluster, never on top of it.
+      const ntx = worldToTile(node.x);
+      const nty = worldToTile(node.y);
+      for (let r = 3; r <= 7 && true; r++) {
+        let placed = false;
+        for (let a = 0; a < 16; a++) {
+          const ang = (a / 16) * Math.PI * 2;
+          const tx = Math.round(ntx + Math.cos(ang) * r) - (tw >> 1);
+          const ty = Math.round(nty + Math.sin(ang) * r) - (th >> 1);
+          if (!w.grid.canPlace(tx - 1, ty - 1, tw + 2, th + 2)) continue;
+          if (!canPlaceBuilding(w, this.pid, defId, tx, ty, false).ok) continue;
+          best = { tx, ty };
+          bestScore = score;
+          placed = true;
+          break;
+        }
+        if (placed) break;
+      }
+    }
+    return best;
+  }
+
   private resourcesWithin(w: World, x: number, y: number, radius: number): number {
     let total = 0;
     for (const e of w.entities) {
@@ -222,6 +298,8 @@ export class AiController {
       want = info.militaryBuilding;
     } else if (built(info.techBuilding) === 0 && me.scrap > 240 && me.lumen > 90) {
       want = info.techBuilding;
+    } else if (this.wantsExpansion(w, me, buildings, info)) {
+      want = info.hq;
     } else if (built(info.defenceBuilding) < this.profile.turrets && me.scrap > 260) {
       want = info.defenceBuilding;
     } else if (supplyHeadroom <= 10 && me.supplyCap < 120) {
@@ -236,7 +314,9 @@ export class AiController {
     const hq = buildings.find((b) => b.defId === info.hq);
     if (!hq) return;
 
-    const spot = this.findSpot(w, want, hq, def.tilesW, def.tilesH);
+    const spot = def.isHQ
+      ? this.findExpansionSpot(w, want, def.tilesW, def.tilesH)
+      : this.findSpot(w, want, hq, def.tilesW, def.tilesH);
     if (!spot) return;
 
     let worker = idleWorkers[0];

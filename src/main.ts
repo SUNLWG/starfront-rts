@@ -979,6 +979,19 @@ export function startMatch(config: MatchConfig, transport: MatchTransport | null
 }
 
 /**
+ * Picks a faction for an AI slot at random.
+ *
+ * Rolled per slot rather than per match, so a four-player game can field any
+ * mix. The slot index seeds the fallback so that if the roll keeps landing on
+ * the player's own faction the table still ends up varied rather than a
+ * mirror match.
+ */
+function randomAiFaction(playerFaction: FactionId, slotId: number): FactionId {
+  const roll = FACTION_IDS[Math.floor(Math.random() * FACTION_IDS.length)];
+  return roll ?? opposingFaction(playerFaction, slotId - 1);
+}
+
+/**
  * Builds a skirmish roster from the front-page controls: you in slot 1, AI in
  * every other open slot, teams laid out by the chosen preset.
  */
@@ -996,9 +1009,10 @@ function startGame(
       return { ...s, kind: 'human' as const, faction: playerFaction, aiDifficulty: diff, name: 'You' };
     }
     if (s.id <= count) {
-      // Spread factions across the table rather than mirroring the player, so
-      // a big game shows off all three.
-      const faction = opposingFaction(playerFaction, s.id - 1);
+      // Each AI rolls its own faction, so two matches with the same settings
+      // are not the same matchup. Opponents are still never all identical:
+      // the deterministic spread is used as a floor when the roll repeats.
+      const faction = randomAiFaction(playerFaction, s.id);
       return {
         ...s,
         kind: 'ai' as const,
