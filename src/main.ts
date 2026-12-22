@@ -8,6 +8,8 @@ import { FACTIONS, FACTION_IDS, buildingDef, opposingFaction, parseFaction, unit
 import { createMatch } from './sim/mapgen';
 import type { MapType } from './sim/mapgen';
 import { activeSlots, applyTeamPreset, defaultSlotName, defaultSlots, toPlayerSetups } from './sim/match';
+import { evaluateObjective, markCompleted, missionById } from './sim/campaign';
+import type { Mission } from './sim/campaign';
 import type { MatchConfig, Slot, TeamPreset } from './sim/match';
 import type { FactionId } from './sim/types';
 import { EKind, MAX_PLAYERS, TICK_RATE } from './sim/types';
@@ -19,6 +21,7 @@ import { CHECKSUM_INTERVAL, ChecksumLedger, worldChecksum } from './sim/checksum
 import { LockstepNet, NET_BUFFER } from './net/lockstep';
 import { GuestTransport, HostTransport } from './net/transport';
 import type { MatchTransport } from './net/transport';
+import { CampaignScreen } from './ui/campaignScreen';
 import { GuestLobby, HostLobby } from './ui/lobby';
 import type { LobbyHooks } from './ui/lobby';
 import { stepWorld } from './sim/step';
@@ -96,6 +99,9 @@ class Game {
   /** Space-pause, kept separate so closing the menu doesn't unpause it. */
   private manualPause = false;
   readonly config: MatchConfig;
+  /** Set when this match is a campaign mission rather than a skirmish. */
+  private mission: Mission | null = null;
+  private missionOutcome: 'playing' | 'won' | 'lost' = 'playing';
   /** Lockstep input coordinator. Present even solo, so one code path runs. */
   readonly net: LockstepNet;
   private transport: MatchTransport | null = null;
@@ -106,6 +112,7 @@ class Game {
   constructor(config: MatchConfig, transport: MatchTransport | null = null) {
     this.config = config;
     this.transport = transport;
+    this.mission = config.missionId ? missionById(config.missionId) ?? null : null;
     PID = config.localPid;
     this.view.pid = config.localPid;
 
@@ -824,6 +831,7 @@ class Game {
     }
 
     stepWorld(this.world, this.ais);
+    this.checkMission();
     this.verifyChecksum();
     return true;
   }
@@ -835,6 +843,40 @@ class Game {
    * own private version of the match and only notice when the results stop
    * making sense.
    */
+  /**
+   * Resolves a campaign mission's own win and loss conditions.
+   *
+   * A mission can be won without wiping the map — surviving a timer, hitting a
+   * quota — so this runs alongside the normal last-team-standing check rather
+   * than replacing it. Losing is still losing: if the player is eliminated the
+   * mission is failed regardless of progress.
+   */
+  private checkMission(): void {
+    const mission = this.mission;
+    if (!mission || this.missionOutcome !== 'playing') return;
+    if (this.world.tick % 15 !== 0) return;
+
+    if (this.world.players[PID].defeated) {
+      this.missionOutcome = 'lost';
+      this.world.winner = this.world.playerIds.find((p) => p !== PID) ?? PID;
+      this.world.winnerTeam = this.world.players[this.world.winner].team;
+      return;
+    }
+
+    const state = evaluateObjective(this.world, PID, mission.objective, this.world.tick);
+    this.objectiveProgress = state.progress;
+    if (state.complete) {
+      this.missionOutcome = 'won';
+      markCompleted(mission.id);
+      // Ending the world the same way a skirmish does reuses the whole
+      // victory banner and teardown path.
+      this.world.winner = PID;
+      this.world.winnerTeam = this.world.players[PID].team;
+    }
+  }
+
+  private objectiveProgress = '';
+
   private verifyChecksum(): void {
     if (this.net.isSolo) return;
     if (this.world.tick % CHECKSUM_INTERVAL !== 0) return;
@@ -909,6 +951,9 @@ class Game {
     const alpha = Math.max(0, Math.min(1, this.accumulator / TICK_MS));
     this.renderer.render(this.ctx, this.cam, this.view, alpha, now);
     this.minimap.render(this.miniCtx, this.cam, PID);
+    this.hud.setObjective(
+      this.mission ? { text: this.mission.objective.text, progress: this.objectiveProgress } : null,
+    );
     this.hud.update(this.view.selection, this.world.tick);
 
     requestAnimationFrame(this.frame);
@@ -1050,6 +1095,27 @@ function boot(): void {
   document.getElementById('quick')?.addEventListener('click', () => {
     startGame(FACTION_IDS[0], 'cadet', 'ashfall', 2, 'ffa');
   });
+
+  // --- screen navigation ---------------------------------------------------
+  const screens = ['home', 'campaign', 'skirmish'];
+  const show = (name: string): void => {
+    for (const s of screens) {
+      document.getElementById(`screen-${s}`)?.classList.toggle('hidden', s !== name);
+    }
+    if (name === 'campaign') campaign?.render();
+  };
+  for (const btn of document.querySelectorAll<HTMLElement>('[data-go]')) {
+    btn.addEventListener('click', () => show(btn.dataset.go!));
+  }
+
+  const campaign = (() => {
+    const list = document.getElementById('mission-list');
+    const brief = document.getElementById('briefing');
+    if (!list || !brief) return null;
+    return new CampaignScreen(list, brief, document.getElementById('campaign-reset'), {
+      onLaunch: (cfg) => startMatch(cfg),
+    });
+  })();
 
   bootMultiplayer();
 }

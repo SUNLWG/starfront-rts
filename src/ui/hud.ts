@@ -58,6 +58,13 @@ export class Hud {
     this.bannerEl = must(root, 'banner');
   }
 
+  /** Current mission objective, or null in a skirmish. */
+  private objective: { text: string; progress: string } | null = null;
+
+  setObjective(o: { text: string; progress: string } | null): void {
+    this.objective = o;
+  }
+
   update(selection: Set<number>, elapsedTicks: number): void {
     this.renderResources(elapsedTicks);
     const ents = [...selection]
@@ -405,13 +412,24 @@ export class Hud {
     return { enabled: true, reason: '' };
   }
 
+  private objectiveHtml(): string {
+    const o = this.objective;
+    if (!o) return '';
+    return `<div class="objective">
+        <b>Objective</b>
+        <span>${escapeHtml(o.text)}</span>
+        ${o.progress ? `<i>${escapeHtml(o.progress)}</i>` : ''}
+      </div>`;
+  }
+
   private renderNotices(): void {
     const w = this.world;
     const recent = w.notices
       .filter((n) => n.player === this.pid || n.player === 0)
       .filter((n) => w.tick - n.tick < TICK_RATE * 5)
       .slice(-3);
-    this.noticeEl.innerHTML = recent.map((n) => `<div>${n.text}</div>`).join('');
+    this.noticeEl.innerHTML =
+      this.objectiveHtml() + recent.map((n) => `<div>${escapeHtml(n.text)}</div>`).join('');
   }
 
   private renderBanner(): void {
@@ -449,11 +467,16 @@ export class Hud {
               .join('')}
           </table>`;
 
-    const subtitle = won
+    const missionLine = this.objective
+      ? won
+        ? `Objective complete — ${escapeHtml(this.objective.text.toLowerCase())}.`
+        : 'Your forces were wiped out before the objective was met.'
+      : null;
+    const subtitle = missionLine ?? (won
       ? allies.length > 0
         ? 'Your team holds the field.'
         : 'The opposing base has been levelled.'
-      : 'Your base has fallen.';
+      : 'Your base has fallen.');
 
     this.bannerEl.innerHTML = `
       <h1>${won ? 'Victory' : 'Defeat'}</h1>

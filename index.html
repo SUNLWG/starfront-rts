@@ -11,67 +11,26 @@
   </head>
   <body>
     <div id="menu">
-      <header class="cover">
-        <h1>Ashfall</h1>
-        <p>Mine the quarry. Build your base.<br>Destroy the enemy headquarters.</p>
-      </header>
+      <div class="shell">
+        <header class="cover">
+          <h1>Ashfall</h1>
+          <p>Mine the quarry. Build your base.<br>Destroy the enemy headquarters.</p>
+        </header>
 
-      <main class="setup">
-        <div class="setup-inner">
-          <div class="mode-bar">
-            <h2>Skirmish</h2>
-            <button id="btn-mp">Multiplayer <span aria-hidden="true">↗</span></button>
-          </div>
-
-          <!-- One click to play. Everything below is optional. -->
-          <button id="quick" class="quick">
-            Play <span aria-hidden="true">→</span>
-            <small>One on one against a gentle opponent</small>
+        <!-- Home -->
+        <nav id="screen-home" class="screen">
+          <button class="big" data-go="campaign">
+            <b>Campaign</b>
+            <small>Six missions across the three factions</small>
           </button>
-
-          <details class="customise">
-            <summary>Set up the match yourself</summary>
-          <fieldset class="faction-picker">
-            <legend>Choose your faction</legend>
-            <div id="faction"></div>
-          </fieldset>
-          <div class="settings">
-            <label>Battlefield
-              <select id="maptype" aria-describedby="map-note">
-                <option value="ashfall">Ashfall</option>
-                <option value="canyon">Canyon</option>
-                <option value="archipelago">Archipelago</option>
-                <option value="fortress">Fortress</option>
-              </select>
-              <small id="map-note"></small>
-            </label>
-            <label>AI opponent
-              <select id="difficulty" aria-describedby="difficulty-note">
-                <option value="cadet">Cadet</option>
-                <option value="veteran" selected>Veteran</option>
-                <option value="warlord">Warlord</option>
-              </select>
-              <small id="difficulty-note"></small>
-            </label>
-            <label>Players
-              <select id="players">
-                <option value="2">2 players</option><option value="3">3 players</option>
-                <option value="4">4 players</option><option value="5">5 players</option>
-                <option value="6">6 players</option><option value="7">7 players</option>
-                <option value="8">8 players</option>
-              </select>
-            </label>
-            <label>Teams
-              <select id="teams">
-                <option value="ffa">Free-for-all</option>
-                <option value="two-teams">Two sides</option>
-                <option value="teams">Pairs</option>
-              </select>
-            </label>
-          </div>
-          <button id="start">Begin match <span aria-hidden="true">→</span></button>
-          </details>
-
+          <button class="big" data-go="skirmish">
+            <b>Skirmish</b>
+            <small>One match, your rules, up to eight players</small>
+          </button>
+          <button class="big" id="btn-mp">
+            <b>Multiplayer</b>
+            <small>Play another person over a direct connection</small>
+          </button>
           <details class="controls-guide">
             <summary>Field controls</summary>
             <dl>
@@ -82,8 +41,70 @@
               <dt>F1</dt><dd>All controls during a match</dd>
             </dl>
           </details>
-        </div>
-      </main>
+        </nav>
+
+        <!-- Campaign -->
+        <section id="screen-campaign" class="screen hidden">
+          <div class="campaign">
+            <ol id="mission-list" class="mission-list"></ol>
+            <div id="briefing" class="briefing"></div>
+          </div>
+          <div class="screen-foot">
+            <button class="back" data-go="home">← Back</button>
+            <button id="campaign-reset" class="ghost">Reset progress</button>
+          </div>
+        </section>
+
+        <!-- Skirmish -->
+        <section id="screen-skirmish" class="screen hidden">
+          <button id="quick" class="quick">
+            Play <span aria-hidden="true">→</span>
+            <small>One on one against a gentle opponent</small>
+          </button>
+          <details class="customise">
+            <summary>Set up the match yourself</summary>
+            <fieldset class="faction-picker">
+              <legend>Choose your faction</legend>
+              <div id="faction"></div>
+            </fieldset>
+            <div class="settings">
+              <label>Battlefield
+                <select id="maptype" aria-describedby="map-note">
+                  <option value="ashfall">Ashfall</option>
+                  <option value="canyon">Canyon</option>
+                  <option value="archipelago">Archipelago</option>
+                  <option value="fortress">Fortress</option>
+                </select>
+                <small id="map-note"></small>
+              </label>
+              <label>AI opponent
+                <select id="difficulty" aria-describedby="difficulty-note">
+                  <option value="cadet">Cadet</option>
+                  <option value="veteran" selected>Veteran</option>
+                  <option value="warlord">Warlord</option>
+                </select>
+                <small id="difficulty-note"></small>
+              </label>
+              <label>Players
+                <select id="players">
+                  <option value="2">2 players</option><option value="3">3 players</option>
+                  <option value="4">4 players</option><option value="5">5 players</option>
+                  <option value="6">6 players</option><option value="7">7 players</option>
+                  <option value="8">8 players</option>
+                </select>
+              </label>
+              <label>Teams
+                <select id="teams">
+                  <option value="ffa">Free-for-all</option>
+                  <option value="two-teams">Two sides</option>
+                  <option value="teams">Pairs</option>
+                </select>
+              </label>
+            </div>
+            <button id="start">Begin match <span aria-hidden="true">→</span></button>
+          </details>
+          <div class="screen-foot"><button class="back" data-go="home">← Back</button></div>
+        </section>
 
       <!-- Multiplayer connect panel -->
       <div id="mp-panel" class="hidden">
@@ -131,8 +152,7 @@
           <button id="mp-cancel" class="mp-cancel">Back</button>
         </div>
       </div>
-
-
+      </div><!-- /.shell -->
     </div>
 
     <div id="app" class="hidden">

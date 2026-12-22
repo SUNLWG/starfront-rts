@@ -24,6 +24,8 @@ export interface MatchConfig {
   slots: Slot[];
   /** Which slot this client drives. */
   localPid: PlayerId;
+  /** Campaign mission this match is playing, if any. */
+  missionId?: string;
 }
 
 /** Team layout presets offered in the lobby. */
