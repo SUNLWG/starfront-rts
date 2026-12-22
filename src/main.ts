@@ -6,10 +6,10 @@ import type { AiDifficulty } from './sim/ai';
 import { FACTIONS, FACTION_IDS, buildingDef, opposingFaction, parseFaction, unitDef } from './sim/defs';
 import { createMatch } from './sim/mapgen';
 import type { MapType } from './sim/mapgen';
-import { activeSlots, defaultSlotName, defaultSlots, toPlayerSetups } from './sim/match';
-import type { MatchConfig } from './sim/match';
+import { activeSlots, applyTeamPreset, defaultSlotName, defaultSlots, toPlayerSetups } from './sim/match';
+import type { MatchConfig, Slot, TeamPreset } from './sim/match';
 import type { FactionId } from './sim/types';
-import { EKind, TICK_RATE } from './sim/types';
+import { EKind, MAX_PLAYERS, TICK_RATE } from './sim/types';
 import type { Entity, PlayerId } from './sim/types';
 import {
   cancelConstruction,
@@ -851,18 +851,45 @@ export function startMatch(config: MatchConfig): void {
   }
 }
 
-/** Quick 1v1 against the AI, from the front-page controls. */
-function startGame(playerFaction: FactionId, diff: AiDifficulty, mapType: MapType = 'ashfall'): void {
-  const enemyFaction: FactionId = opposingFaction(playerFaction);
+/**
+ * Builds a skirmish roster from the front-page controls: you in slot 1, AI in
+ * every other open slot, teams laid out by the chosen preset.
+ */
+function startGame(
+  playerFaction: FactionId,
+  diff: AiDifficulty,
+  mapType: MapType = 'ashfall',
+  playerCount = 2,
+  preset: TeamPreset = 'ffa',
+): void {
+  const count = Math.max(2, Math.min(MAX_PLAYERS, playerCount));
+
+  const slots: Slot[] = defaultSlots().map((s) => {
+    if (s.id === 1) {
+      return { ...s, kind: 'human' as const, faction: playerFaction, aiDifficulty: diff, name: 'You' };
+    }
+    if (s.id <= count) {
+      // Spread factions across the table rather than mirroring the player, so
+      // a big game shows off all three.
+      const faction = opposingFaction(playerFaction, s.id - 1);
+      return {
+        ...s,
+        kind: 'ai' as const,
+        faction,
+        aiDifficulty: diff,
+        name: defaultSlotName(s.id, 'ai', diff),
+      };
+    }
+    return { ...s, kind: 'closed' as const };
+  });
+
+  applyTeamPreset(slots, preset);
+
   startMatch({
     seed: (Math.random() * 0xffffffff) >>> 0,
     mapType,
     localPid: 1,
-    slots: [
-      { id: 1, kind: 'human', faction: playerFaction, team: 1, aiDifficulty: diff, name: 'You' },
-      { id: 2, kind: 'ai', faction: enemyFaction, team: 2, aiDifficulty: diff, name: defaultSlotName(2, 'ai', diff) },
-      ...defaultSlots().slice(2).map((s) => ({ ...s, kind: 'closed' as const })),
-    ],
+    slots,
   });
 }
 
@@ -884,11 +911,27 @@ function boot(): void {
   }
 
   const mapSel = document.getElementById('maptype') as HTMLSelectElement | null;
+  const playersSel = document.getElementById('players') as HTMLSelectElement | null;
+  const teamsSel = document.getElementById('teams') as HTMLSelectElement | null;
+
+  // Free-for-all is meaningless with two players, and pairs need an even
+  // table — keep the two menus honest about each other.
+  const syncTeams = (): void => {
+    if (!teamsSel || !playersSel) return;
+    const n = Number(playersSel.value);
+    teamsSel.disabled = n < 3;
+    if (n < 3) teamsSel.value = 'ffa';
+  };
+  playersSel?.addEventListener('change', syncTeams);
+  syncTeams();
+
   startBtn.addEventListener('click', () => {
     startGame(
       parseFaction(factionSel.value),
       diffSel.value as AiDifficulty,
       (mapSel?.value ?? 'ashfall') as MapType,
+      Number(playersSel?.value ?? 2),
+      (teamsSel?.value ?? 'ffa') as TeamPreset,
     );
   });
 
