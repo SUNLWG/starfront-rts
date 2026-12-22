@@ -3,6 +3,7 @@ import { buildingDef } from './defs';
 import type { MobileSpec } from './defs';
 import { EKind } from './types';
 import type { Entity, PlayerId } from './types';
+import { footprintClear } from './production';
 import { clearPath, setMoveTarget, stepToward } from './units';
 import type { World } from './world';
 
@@ -15,37 +16,6 @@ export interface MobileResult {
 export function mobileSpec(e: Entity): MobileSpec | null {
   if (e.kind !== EKind.Building) return null;
   return buildingDef(e.defId).mobile;
-}
-
-export function isMobileStructure(e: Entity): boolean {
-  return mobileSpec(e) !== null;
-}
-
-/**
- * True while the structure is doing anything other than standing still.
- *
- * Production, supply and resource drop-off all gate on this, so one predicate
- * keeps those three rules from drifting apart.
- */
-export function isMobilised(e: Entity): boolean {
-  return e.mobility !== 'anchored';
-}
-
-/**
- * Whether a footprint is clear for a structure to stand on.
- *
- * `grid.canPlace` covers terrain and other buildings but NOT resource fields,
- * which deliberately set no blocked bits so units can walk over them. Anchoring
- * on a scrap field would block the tile and make the field permanently
- * unminable, so they are checked separately here.
- */
-export function footprintClear(w: World, tx: number, ty: number, tw: number, th: number): boolean {
-  if (!w.grid.canPlace(tx, ty, tw, th)) return false;
-  for (const e of w.entities) {
-    if (!e.alive || e.kind !== EKind.Resource) continue;
-    if (e.tileX >= tx && e.tileX < tx + tw && e.tileY >= ty && e.tileY < ty + th) return false;
-  }
-  return true;
 }
 
 /** Begins packing up. Costs resources and cannot be started mid-move. */

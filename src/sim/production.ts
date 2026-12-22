@@ -155,6 +155,28 @@ function nearestNode(w: World, x: number, y: number): Entity | null {
 }
 
 /**
+ * Whether a footprint is clear ground for a structure.
+ *
+ * grid.canPlace covers terrain and other buildings but NOT resource fields,
+ * which deliberately set no blocked bits so units can walk over them. A
+ * structure landing on a scrap field would block the tile and make the field
+ * permanently unminable, so they are checked separately.
+ */
+export function footprintClear(
+  w: World,
+  tx: number,
+  ty: number,
+  tw: number,
+  th: number,
+): boolean {
+  if (!w.grid.canPlace(tx, ty, tw, th)) return false;
+  for (const e of w.entities) {
+    if (!e.alive || e.kind !== EKind.Resource) continue;
+    if (e.tileX >= tx && e.tileX < tx + tw && e.tileY >= ty && e.tileY < ty + th) return false;
+  }
+  return true;
+}
+/**
  * Validates a structure placement: footprint clear, prerequisites met,
  * affordable, and (for the human player) inside explored ground.
  */
@@ -186,16 +208,8 @@ export function canPlaceBuilding(
     }
   }
   // Resource fields are walkable, so the grid check above misses them.
-  for (const e of w.entities) {
-    if (!e.alive || e.kind !== EKind.Resource) continue;
-    if (
-      e.tileX >= tileX &&
-      e.tileX < tileX + def.tilesW &&
-      e.tileY >= tileY &&
-      e.tileY < tileY + def.tilesH
-    ) {
-      return { ok: false, reason: 'Resource field in the way' };
-    }
+  if (!footprintClear(w, tileX, tileY, def.tilesW, def.tilesH)) {
+    return { ok: false, reason: 'Resource field in the way' };
   }
   return { ok: true };
 }

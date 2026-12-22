@@ -39,6 +39,8 @@ export class LockstepNet {
   private pending: GameCommand[] = [];
   /** Highest tick already sealed, so a retried tick cannot re-commit. */
   private lastCommitted = -1;
+  /** Highest tick already simulated, so late frames can be discarded. */
+  private lastDrained = -1;
   /** frames[tick][pid] = that player's commands for that tick. */
   private frames = new Map<number, Map<PlayerId, GameCommand[]>>();
   /** Players who have dropped; they stop being required to advance a tick. */
@@ -93,9 +95,16 @@ export class LockstepNet {
     return { tick, pid: this.localPid, cmds };
   }
 
-  /** Records a frame that arrived from another client. */
+  /**
+   * Records a frame that arrived from another client.
+   *
+   * Frames for ticks already simulated are dropped. They can never be applied
+   * — the tick is gone — and keeping them would leak a map entry per late or
+   * duplicated frame for the whole match.
+   */
   receive(frame: InputFrame): void {
     if (frame.pid === this.localPid) return;
+    if (frame.tick <= this.lastDrained) return;
     this.store(frame.tick, frame.pid, frame.cmds);
   }
 
@@ -141,6 +150,7 @@ export class LockstepNet {
   drain(tick: number): TickInput[] {
     const byPid = this.frames.get(tick);
     this.frames.delete(tick);
+    if (tick > this.lastDrained) this.lastDrained = tick;
     if (!byPid) return [];
     const out: TickInput[] = [];
     for (const pid of this.humanPids) {

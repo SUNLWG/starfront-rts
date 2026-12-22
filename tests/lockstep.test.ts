@@ -42,3 +42,32 @@ describe('commands issued during a stall', () => {
     expect(net.commit(1)).not.toBeNull();
   });
 });
+
+describe('frame bookkeeping', () => {
+  it('does not accumulate frames over a long match', () => {
+    const net = new LockstepNet(1, [1, 2], 4);
+    for (let t = 0; t < 5000; t++) {
+      net.commit(t);
+      net.receive({ tick: t, pid: 2, cmds: [] });
+      if (net.canAdvance(t)) net.drain(t);
+    }
+    // Only the in-flight buffer should ever be held. A leak here would grow
+    // without bound across a long match.
+    expect(net.bufferedTicks).toBeLessThanOrEqual(4 + 2);
+  });
+
+  it('discards a frame for a tick that has already been simulated', () => {
+    const net = new LockstepNet(1, [1, 2], 0);
+    net.commit(0);
+    net.receive({ tick: 0, pid: 2, cmds: [] });
+    expect(net.canAdvance(0)).toBe(true);
+    net.drain(0);
+
+    // A late duplicate for tick 0 arrives after it was simulated. It must be
+    // discarded: the tick is gone, and keeping it would leak a map entry for
+    // every late or duplicated frame for the rest of the match.
+    net.receive({ tick: 0, pid: 2, cmds: [{ k: 'stop', ids: [1] }] });
+    expect(net.drain(0), 'a late frame resurrected a simulated tick').toEqual([]);
+    expect(net.bufferedTicks, 'late frame leaked a map entry').toBe(0);
+  });
+});
