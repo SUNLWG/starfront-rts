@@ -153,8 +153,26 @@ export class AiController {
     if (w.tick % (TICK_RATE * 2) !== 0) return;
     const miners = units.filter((e) => unitDef(e.defId).worker && e.order.kind === 'harvest');
     if (miners.length < 6) return;
-    // Enough banked: let the lumen crew shrink back through normal churn.
-    if (w.players[this.pid].lumen > 300) return;
+    // Enough banked: send the lumen crew back to scrap, which everything
+    // costs, rather than hoard a currency only tech needs.
+    if (w.players[this.pid].lumen > 300) {
+      for (const m of miners) {
+        if (m.cargo > 0 || w.get(m.nodeId)?.resKind !== 'lumen') continue;
+        let scrap: Entity | null = null;
+        let bestD = TILE * 20;
+        for (const e of w.entities) {
+          if (!e.alive || e.kind !== EKind.Resource || e.resKind !== 'scrap' || e.amount <= 0) continue;
+          const d = Math.hypot(e.x - m.x, e.y - m.y);
+          if (d < bestD) { bestD = d; scrap = e; }
+        }
+        if (!scrap) break;
+        m.nodeId = scrap.id;
+        m.order.targetId = scrap.id;
+        m.path = [];
+        m.pathIdx = 0;
+      }
+      return;
+    }
     const onLumen = miners.filter((e) => w.get(e.nodeId)?.resKind === 'lumen').length;
     const wanted = Math.max(2, Math.floor(miners.length / 4));
     if (onLumen >= wanted) return;
@@ -509,8 +527,12 @@ export class AiController {
       // type. Waiting on the picked unit (instead of grabbing whatever is
       // cheapest) is what keeps the mix honest.
       options.sort((a, c) => unitDef(a).costScrap - unitDef(c).costScrap);
+      // A minimum standing army comes before saving for anything: a base with
+      // no defenders loses every worker to the first raid.
+      const guarded = armySize >= 4 + Math.floor(w.tick / (TICK_RATE * 60)) * 2;
       const spare = (id: string) => {
         const u = unitDef(id);
+        if (!guarded) return me.scrap >= u.costScrap && me.lumen >= u.costLumen;
         return me.scrap - u.costScrap >= this.reserve.scrap && me.lumen - u.costLumen >= this.reserve.lumen;
       };
       const turn = this.trainTurn.get(b.id) ?? 0;
