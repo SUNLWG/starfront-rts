@@ -5,7 +5,13 @@
  *
  * Browsers refuse to start an AudioContext before a user gesture, so
  * `unlock()` is called from the first click or keypress.
+ *
+ * Music: faction ambient loops are scheduled via a 100 ms interval that
+ * always looks 300 ms ahead. Concord = industrial percussion + bass drone.
+ * Tessellate = crystalline pads + arpeggiated overtones.
  */
+
+import type { FactionId } from '../sim/types';
 
 export type SoundId =
   | 'shoot'
@@ -49,6 +55,14 @@ export class AudioEngine {
   private lastPlayed = new Map<SoundId, number>();
   private muted = false;
 
+  // Music state
+  private musicGain: GainNode | null = null;
+  private musicInterval: ReturnType<typeof setInterval> | null = null;
+  private musicBeat = 0;
+  private musicFaction: FactionId | null = null;
+  /** Nodes kept alive for cleanup. */
+  private musicOscillators: Array<OscillatorNode | AudioBufferSourceNode> = [];
+
   get isMuted(): boolean {
     return this.muted;
   }
@@ -73,12 +87,18 @@ export class AudioEngine {
     this.master.gain.value = this.muted ? 0 : 0.85;
     this.master.connect(this.ctx.destination);
     this.noise = this.makeNoiseBuffer(this.ctx);
+    // If startMusic was called before unlock, start it now.
+    this.tryStartMusic();
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(muted ? 0 : 0.85, this.ctx.currentTime, 0.02);
+    const ctx = this.ctx;
+    if (this.master && ctx) {
+      this.master.gain.setTargetAtTime(muted ? 0 : 0.85, ctx.currentTime, 0.02);
+    }
+    if (this.musicGain && ctx) {
+      this.musicGain.gain.setTargetAtTime(muted ? 0 : 0.55, ctx.currentTime, 0.05);
     }
   }
 
@@ -220,4 +240,274 @@ export class AudioEngine {
     osc.start(when);
     osc.stop(when + o.dur + 0.03);
   }
+
+  // -------------------------------------------------------------------------
+  // Faction ambient music
+  // -------------------------------------------------------------------------
+
+  /**
+   * Start the faction ambient loop. Safe to call before `unlock()` — it
+   * queues and starts as soon as the context is live.
+   */
+  startMusic(faction: FactionId): void {
+    this.musicFaction = faction;
+    this.tryStartMusic();
+  }
+
+  private tryStartMusic(): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || this.musicInterval !== null || !this.musicFaction) return;
+
+    // Bus with a slow fade-in.
+    const mg = ctx.createGain();
+    mg.gain.setValueAtTime(0, ctx.currentTime);
+    mg.gain.linearRampToValueAtTime(this.muted ? 0 : 0.55, ctx.currentTime + 4);
+    mg.connect(master);
+    this.musicGain = mg;
+
+    // Kick off the first batch immediately.
+    this.musicBeat = 0;
+    this.scheduleMusicBeats(ctx.currentTime);
+
+    // Keep scheduling 100 ms ahead.
+    this.musicInterval = setInterval(() => {
+      const c = this.ctx;
+      if (c) this.scheduleMusicBeats(c.currentTime);
+    }, 100);
+  }
+
+  stopMusic(fadeSec = 2): void {
+    if (this.musicInterval !== null) {
+      clearInterval(this.musicInterval);
+      this.musicInterval = null;
+    }
+    const ctx = this.ctx;
+    const mg = this.musicGain;
+    if (ctx && mg) {
+      mg.gain.setTargetAtTime(0, ctx.currentTime, fadeSec * 0.4);
+    }
+    // Stop drone oscillators gracefully after fade.
+    setTimeout(() => {
+      for (const n of this.musicOscillators) {
+        try { n.stop(); } catch { /* already stopped */ }
+      }
+      this.musicOscillators = [];
+      this.musicGain = null;
+    }, (fadeSec + 0.5) * 1000);
+    this.musicFaction = null;
+  }
+
+  /**
+   * Schedules all beats that fall within the next 300 ms of `now`.
+   * Called every 100 ms so there is always at least 200 ms of lookahead.
+   */
+  private scheduleMusicBeats(now: number): void {
+    const lookahead = now + 0.3;
+    if (this.musicFaction === 'concord') {
+      this.scheduleConcord(now, lookahead);
+    } else {
+      this.scheduleTessellate(now, lookahead);
+    }
+  }
+
+  // ---- Concord: industrial percussion + bass drone -------------------------
+  // 115 BPM — beat = 0.5217 s. Pattern repeats every 2 beats.
+
+  private concordNextBeat = 0;
+
+  private scheduleConcord(now: number, lookahead: number): void {
+    const ctx = this.ctx;
+    const mg = this.musicGain;
+    if (!ctx || !mg) return;
+
+    const BPM = 115;
+    const BEAT = 60 / BPM;
+    const EIGHTH = BEAT / 2;
+
+    if (this.concordNextBeat < now) this.concordNextBeat = now;
+
+    while (this.concordNextBeat < lookahead) {
+      const t = this.concordNextBeat;
+      const beat = this.musicBeat % 8; // 8 eighth-notes per bar
+
+      // Bass drone (sustained, restart every bar)
+      if (beat === 0) {
+        this.droneNote(ctx, mg, t, 55, 'sawtooth', BEAT * 8 * 0.98, 0.09, 220);
+      }
+
+      // Kick on 8th-notes 0 and 4 (beats 1 and 3)
+      if (beat === 0 || beat === 4) {
+        this.drumHit(ctx, mg, t, 95, 0.0001, 0.38, 'lowpass', 0.21);
+      }
+
+      // Snare on 8th-notes 2 and 6 (beats 2 and 4)
+      if (beat === 2 || beat === 6) {
+        this.drumHit(ctx, mg, t, 1800, 220, 0.18, 'bandpass', 0.14);
+      }
+
+      // Hi-hat every eighth note (subtle)
+      this.drumHit(ctx, mg, t, 6000, 5000, 0.07, 'highpass', 0.055);
+
+      // Metallic accent on the off-beat (8th 1, 3, 5, 7) occasionally
+      if ((beat === 1 || beat === 5) && this.musicBeat % 16 < 4) {
+        this.drumHit(ctx, mg, t, 3400, 2800, 0.09, 'bandpass', 0.09);
+      }
+
+      this.concordNextBeat += EIGHTH;
+      this.musicBeat++;
+    }
+  }
+
+  // ---- Tessellate: crystalline pads + arpeggiated overtones ----------------
+  // 72 BPM — beat = 0.833 s. Arp runs at 16th notes (0.208 s each).
+
+  private tessNextStep = 0;
+  // D-minor pentatonic-ish: D3 F3 A3 C4 D4 F4 A4 C5
+  private readonly TESS_ARP = [147, 175, 220, 262, 294, 349, 440, 523];
+
+  private scheduleTessellate(now: number, lookahead: number): void {
+    const ctx = this.ctx;
+    const mg = this.musicGain;
+    if (!ctx || !mg) return;
+
+    const BPM = 72;
+    const SIXTEENTH = 60 / BPM / 4;
+
+    if (this.tessNextStep < now) this.tessNextStep = now;
+
+    while (this.tessNextStep < lookahead) {
+      const t = this.tessNextStep;
+      const step = this.musicBeat % 32;
+
+      // Pad chord every 8 steps (2 beats)
+      if (step === 0) {
+        // Three pure sines: D3 + A3 + D4 (open fifth + octave)
+        for (const hz of [147, 220, 294]) {
+          this.padNote(ctx, mg, t, hz, SIXTEENTH * 8 * 0.95, 0.045);
+        }
+      }
+
+      // Arpeggio note every step
+      const arpHz = this.TESS_ARP[step % this.TESS_ARP.length];
+      this.arpNote(ctx, mg, t, arpHz, SIXTEENTH * 0.75, 0.065);
+
+      // Sub-bass pulse every 8 steps
+      if (step % 8 === 0) {
+        this.droneNote(ctx, mg, t, 73.4, 'sine', SIXTEENTH * 7, 0.07, 150);
+      }
+
+      this.tessNextStep += SIXTEENTH;
+      this.musicBeat++;
+    }
+  }
+
+  // ---- Music primitives ----------------------------------------------------
+
+  private drumHit(
+    ctx: AudioContext,
+    dest: AudioNode,
+    when: number,
+    freqStart: number,
+    freqEnd: number,
+    dur: number,
+    type: BiquadFilterType,
+    gain: number,
+  ): void {
+    if (!this.noise) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(freqStart, when);
+    if (freqEnd > 0.1) f.frequency.exponentialRampToValueAtTime(freqEnd, when + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, when);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+    src.connect(f).connect(g).connect(dest);
+    const offset = (when * 3.1) % 0.9;
+    src.start(when, offset, dur + 0.02);
+    src.stop(when + dur + 0.03);
+    this.musicOscillators.push(src);
+  }
+
+  private droneNote(
+    ctx: AudioContext,
+    dest: AudioNode,
+    when: number,
+    hz: number,
+    type: OscillatorType,
+    dur: number,
+    gain: number,
+    lpFreq: number,
+  ): void {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.value = hz;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = lpFreq;
+    lp.Q.value = 0.5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(gain, when + 0.08);
+    g.gain.setValueAtTime(gain, when + dur - 0.1);
+    g.gain.linearRampToValueAtTime(0.0001, when + dur);
+    osc.connect(lp).connect(g).connect(dest);
+    osc.start(when);
+    osc.stop(when + dur + 0.05);
+    this.musicOscillators.push(osc);
+  }
+
+  private padNote(
+    ctx: AudioContext,
+    dest: AudioNode,
+    when: number,
+    hz: number,
+    dur: number,
+    gain: number,
+  ): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = hz;
+    // Slow tremolo via LFO
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.4;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = hz * 0.004;
+    lfo.connect(lfoGain).connect(osc.frequency);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(gain, when + 0.5);
+    g.gain.setValueAtTime(gain, when + dur - 0.5);
+    g.gain.linearRampToValueAtTime(0.0001, when + dur);
+    osc.connect(g).connect(dest);
+    osc.start(when);
+    osc.stop(when + dur + 0.05);
+    lfo.start(when);
+    lfo.stop(when + dur + 0.05);
+    this.musicOscillators.push(osc, lfo);
+  }
+
+  private arpNote(
+    ctx: AudioContext,
+    dest: AudioNode,
+    when: number,
+    hz: number,
+    dur: number,
+    gain: number,
+  ): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = hz * 2; // play an octave up for sparkle
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(gain, when + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+    osc.connect(g).connect(dest);
+    osc.start(when);
+    osc.stop(when + dur + 0.03);
+    this.musicOscillators.push(osc);
+  }
+
 }

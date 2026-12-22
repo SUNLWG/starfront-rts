@@ -31,6 +31,46 @@
           </select>
         </div>
         <button id="start">Begin match</button>
+        <button id="btn-mp" class="mp-btn">Multiplayer (2 players)</button>
+      </div>
+
+      <!-- Multiplayer connect panel -->
+      <div id="mp-panel" class="hidden">
+        <div class="mp-card">
+          <h2>Multiplayer</h2>
+          <p class="mp-desc">
+            Connect two browsers directly — no server needed.<br>
+            Share the code by any method: chat, email, etc.
+          </p>
+          <div id="mp-host-flow">
+            <button id="mp-host-btn" class="mp-action">Host a game</button>
+            <button id="mp-join-btn" class="mp-action">Join a game</button>
+          </div>
+
+          <!-- Host flow -->
+          <div id="mp-host-steps" class="hidden">
+            <p class="mp-step">Step 1 — Copy this code and send it to your opponent:</p>
+            <textarea id="mp-offer-box" class="mp-code" readonly placeholder="Generating…"></textarea>
+            <button id="mp-offer-copy">Copy code</button>
+            <p class="mp-step">Step 2 — Paste their answer code here:</p>
+            <textarea id="mp-answer-box" class="mp-code" placeholder="Paste answer code here…"></textarea>
+            <button id="mp-host-connect">Connect</button>
+            <p id="mp-host-status" class="mp-status"></p>
+          </div>
+
+          <!-- Join flow -->
+          <div id="mp-join-steps" class="hidden">
+            <p class="mp-step">Step 1 — Paste the host's code here:</p>
+            <textarea id="mp-join-offer" class="mp-code" placeholder="Paste host code here…"></textarea>
+            <button id="mp-join-accept">Generate answer</button>
+            <p class="mp-step" id="mp-join-step2" style="display:none">Step 2 — Copy this answer and send it back to the host:</p>
+            <textarea id="mp-join-answer" class="mp-code hidden" readonly placeholder="Answer code…"></textarea>
+            <button id="mp-join-copy" class="hidden">Copy answer</button>
+            <p id="mp-join-status" class="mp-status"></p>
+          </div>
+
+          <button id="mp-cancel" class="mp-cancel">Back</button>
+        </div>
       </div>
 
       <p class="howto">

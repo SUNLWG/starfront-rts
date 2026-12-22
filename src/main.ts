@@ -124,6 +124,8 @@ class Game {
 
     this.bindEvents();
     this.lastFrame = performance.now();
+    // Queue up the faction ambient music — it will start on the first user gesture.
+    this.audio.startMusic(playerFaction);
     requestAnimationFrame(this.frame);
   }
 
@@ -231,6 +233,7 @@ class Game {
   /** Tears down listeners and halts the loop so a new match can replace it. */
   destroy(): void {
     this.running = false;
+    this.audio.stopMusic();
     for (const off of this.cleanups) off();
     this.cleanups.length = 0;
     this.byId('gamemenu')?.classList.add('hidden');
@@ -830,6 +833,150 @@ function boot(): void {
 
   startBtn.addEventListener('click', () => {
     startGame(factionSel.value as FactionId, diffSel.value as AiDifficulty);
+  });
+
+  bootMultiplayer();
+}
+
+// ---------------------------------------------------------------------------
+// Multiplayer connect UI
+// ---------------------------------------------------------------------------
+function bootMultiplayer(): void {
+  const mpBtn = document.getElementById('btn-mp');
+  const mpPanel = document.getElementById('mp-panel');
+  const mpCancel = document.getElementById('mp-cancel');
+  const mpHostFlow = document.getElementById('mp-host-flow');
+  const mpHostBtn = document.getElementById('mp-host-btn');
+  const mpJoinBtn = document.getElementById('mp-join-btn');
+
+  // Host elements
+  const mpHostSteps = document.getElementById('mp-host-steps');
+  const mpOfferBox = document.getElementById('mp-offer-box') as HTMLTextAreaElement | null;
+  const mpOfferCopy = document.getElementById('mp-offer-copy');
+  const mpAnswerBox = document.getElementById('mp-answer-box') as HTMLTextAreaElement | null;
+  const mpHostConnect = document.getElementById('mp-host-connect');
+  const mpHostStatus = document.getElementById('mp-host-status');
+
+  // Join elements
+  const mpJoinSteps = document.getElementById('mp-join-steps');
+  const mpJoinOffer = document.getElementById('mp-join-offer') as HTMLTextAreaElement | null;
+  const mpJoinAccept = document.getElementById('mp-join-accept');
+  const mpJoinStep2 = document.getElementById('mp-join-step2');
+  const mpJoinAnswer = document.getElementById('mp-join-answer') as HTMLTextAreaElement | null;
+  const mpJoinCopy = document.getElementById('mp-join-copy');
+  const mpJoinStatus = document.getElementById('mp-join-status');
+
+  if (!mpBtn || !mpPanel) return;
+
+  function showPanel(): void {
+    mpPanel!.classList.remove('hidden');
+    mpHostSteps?.classList.add('hidden');
+    mpJoinSteps?.classList.add('hidden');
+    mpHostFlow?.classList.remove('hidden');
+  }
+
+  function hidePanel(): void {
+    mpPanel!.classList.add('hidden');
+  }
+
+  mpBtn.addEventListener('click', showPanel);
+  mpCancel?.addEventListener('click', hidePanel);
+
+  // ---- Host flow ----
+  let hostPeer: import('./net/peer').PeerConnection | null = null;
+
+  mpHostBtn?.addEventListener('click', async () => {
+    mpHostFlow?.classList.add('hidden');
+    mpHostSteps?.classList.remove('hidden');
+    if (mpOfferBox) mpOfferBox.value = 'Generating…';
+    if (mpHostStatus) { mpHostStatus.textContent = ''; mpHostStatus.className = 'mp-status'; }
+
+    const { PeerConnection } = await import('./net/peer');
+    hostPeer = new PeerConnection('host');
+
+    hostPeer.onConnected = () => {
+      if (mpHostStatus) mpHostStatus.textContent = 'Connected! Starting match…';
+      setTimeout(() => {
+        hidePanel();
+        const factionSel = document.getElementById('faction') as HTMLSelectElement | null;
+        const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;
+        const faction = (factionSel?.value ?? 'concord') as FactionId;
+        const diff = (diffSel?.value ?? 'veteran') as AiDifficulty;
+        startGame(faction, diff);
+      }, 800);
+    };
+
+    try {
+      const offer = await hostPeer.createOffer();
+      if (mpOfferBox) mpOfferBox.value = offer;
+    } catch (err) {
+      if (mpHostStatus) { mpHostStatus.textContent = String(err); mpHostStatus.className = 'mp-status err'; }
+    }
+  });
+
+  mpOfferCopy?.addEventListener('click', () => {
+    void navigator.clipboard.writeText(mpOfferBox?.value ?? '');
+    mpOfferCopy.textContent = 'Copied!';
+    setTimeout(() => { mpOfferCopy.textContent = 'Copy code'; }, 1500);
+  });
+
+  mpHostConnect?.addEventListener('click', async () => {
+    const ans = mpAnswerBox?.value.trim();
+    if (!ans || !hostPeer) return;
+    try {
+      await hostPeer.acceptAnswer(ans);
+      if (mpHostStatus) mpHostStatus.textContent = 'Waiting for connection…';
+    } catch (err) {
+      if (mpHostStatus) { mpHostStatus.textContent = String(err); mpHostStatus.className = 'mp-status err'; }
+    }
+  });
+
+  // ---- Join flow ----
+  let joinPeer: import('./net/peer').PeerConnection | null = null;
+
+  mpJoinBtn?.addEventListener('click', () => {
+    mpHostFlow?.classList.add('hidden');
+    mpJoinSteps?.classList.remove('hidden');
+    if (mpJoinStatus) { mpJoinStatus.textContent = ''; mpJoinStatus.className = 'mp-status'; }
+  });
+
+  mpJoinAccept?.addEventListener('click', async () => {
+    const offerCode = mpJoinOffer?.value.trim();
+    if (!offerCode) return;
+
+    if (mpJoinStatus) mpJoinStatus.textContent = 'Processing…';
+    const { PeerConnection } = await import('./net/peer');
+    joinPeer = new PeerConnection('guest');
+
+    joinPeer.onConnected = () => {
+      if (mpJoinStatus) mpJoinStatus.textContent = 'Connected! Starting match…';
+      setTimeout(() => {
+        hidePanel();
+        const factionSel = document.getElementById('faction') as HTMLSelectElement | null;
+        const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;
+        // Guest plays the other faction
+        const hostFaction = (factionSel?.value ?? 'concord') as FactionId;
+        const guestFaction: FactionId = hostFaction === 'concord' ? 'tessellate' : 'concord';
+        const diff = (diffSel?.value ?? 'veteran') as AiDifficulty;
+        startGame(guestFaction, diff);
+      }, 800);
+    };
+
+    try {
+      const answerCode = await joinPeer.acceptOffer(offerCode);
+      if (mpJoinAnswer) { mpJoinAnswer.value = answerCode; mpJoinAnswer.classList.remove('hidden'); }
+      mpJoinStep2 && (mpJoinStep2.style.display = '');
+      mpJoinCopy?.classList.remove('hidden');
+      if (mpJoinStatus) mpJoinStatus.textContent = 'Answer generated — send it to the host.';
+    } catch (err) {
+      if (mpJoinStatus) { mpJoinStatus.textContent = String(err); mpJoinStatus.className = 'mp-status err'; }
+    }
+  });
+
+  mpJoinCopy?.addEventListener('click', () => {
+    void navigator.clipboard.writeText(mpJoinAnswer?.value ?? '');
+    mpJoinCopy.textContent = 'Copied!';
+    setTimeout(() => { mpJoinCopy.textContent = 'Copy answer'; }, 1500);
   });
 }
 
