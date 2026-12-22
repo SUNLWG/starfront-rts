@@ -3,7 +3,7 @@ import { TILE, worldToTile } from './engine/grid';
 import { dist } from './engine/math';
 import { AiController } from './sim/ai';
 import type { AiDifficulty } from './sim/ai';
-import { buildingDef, unitDef } from './sim/defs';
+import { FACTIONS, FACTION_IDS, buildingDef, opposingFaction, unitDef } from './sim/defs';
 import { createMatch } from './sim/mapgen';
 import type { MapType } from './sim/mapgen';
 import { activeSlots, defaultSlotName, defaultSlots, toPlayerSetups } from './sim/match';
@@ -853,7 +853,7 @@ export function startMatch(config: MatchConfig): void {
 
 /** Quick 1v1 against the AI, from the front-page controls. */
 function startGame(playerFaction: FactionId, diff: AiDifficulty, mapType: MapType = 'ashfall'): void {
-  const enemyFaction: FactionId = playerFaction === 'concord' ? 'tessellate' : 'concord';
+  const enemyFaction: FactionId = opposingFaction(playerFaction);
   startMatch({
     seed: (Math.random() * 0xffffffff) >>> 0,
     mapType,
@@ -871,6 +871,17 @@ function boot(): void {
   const factionSel = document.getElementById('faction') as HTMLSelectElement | null;
   const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;
   if (!startBtn || !factionSel || !diffSel) return;
+
+  // Build the faction menu from the data table, so adding a faction to
+  // FACTIONS is enough to make it playable — the menu cannot drift out of date.
+  factionSel.innerHTML = '';
+  for (const id of FACTION_IDS) {
+    const info = FACTIONS[id];
+    const opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = `${info.name} — ${info.tagline}`;
+    factionSel.appendChild(opt);
+  }
 
   const mapSel = document.getElementById('maptype') as HTMLSelectElement | null;
   startBtn.addEventListener('click', () => {
@@ -1002,7 +1013,7 @@ function bootMultiplayer(): void {
         const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;
         // Guest plays the other faction
         const hostFaction = (factionSel?.value ?? 'concord') as FactionId;
-        const guestFaction: FactionId = hostFaction === 'concord' ? 'tessellate' : 'concord';
+        const guestFaction: FactionId = opposingFaction(hostFaction);
         const diff = (diffSel?.value ?? 'veteran') as AiDifficulty;
         startGame(guestFaction, diff);
       }, 800);

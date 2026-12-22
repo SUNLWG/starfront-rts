@@ -304,10 +304,16 @@ export class AudioEngine {
    */
   private scheduleMusicBeats(now: number): void {
     const lookahead = now + 0.3;
-    if (this.musicFaction === 'concord') {
-      this.scheduleConcord(now, lookahead);
-    } else {
-      this.scheduleTessellate(now, lookahead);
+    switch (this.musicFaction) {
+      case 'concord':
+        this.scheduleConcord(now, lookahead);
+        break;
+      case 'wayfarer':
+        this.scheduleWayfarer(now, lookahead);
+        break;
+      default:
+        this.scheduleTessellate(now, lookahead);
+        break;
     }
   }
 
@@ -398,6 +404,59 @@ export class AudioEngine {
       }
 
       this.tessNextStep += SIXTEENTH;
+      this.musicBeat++;
+    }
+  }
+
+  // ---- Wayfarers: loping 6/8 caravan, hand drums + modal pluck -------------
+  // 94 BPM in compound time — 12 eighths per bar, grouped 3+3+3+3. The swung
+  // triple feel is what keeps it from reading as either Concord's square 4/4
+  // march or Tessellate's floating ambient wash.
+
+  private wayNextStep = 0;
+  /** D Dorian, the mode that gives the caravan its wandering, unresolved feel. */
+  private readonly WAY_PLUCK = [147, 165, 196, 220, 247, 294, 247, 196];
+
+  private scheduleWayfarer(now: number, lookahead: number): void {
+    const ctx = this.ctx;
+    const mg = this.musicGain;
+    if (!ctx || !mg) return;
+
+    const BPM = 94;
+    const EIGHTH = 60 / BPM / 2;
+
+    if (this.wayNextStep < now) this.wayNextStep = now;
+
+    while (this.wayNextStep < lookahead) {
+      const t = this.wayNextStep;
+      const step = this.musicBeat % 12;
+
+      // Low drum on the downbeat of each group of three.
+      if (step === 0 || step === 6) {
+        this.drumHit(ctx, mg, t, 190, 60, 0.2, 'lowpass', 0.14);
+      }
+      // Lighter hand taps on the offbeats — the loping gait.
+      if (step === 2 || step === 4 || step === 8 || step === 10) {
+        this.drumHit(ctx, mg, t, 1400, 700, 0.055, 'bandpass', 0.045);
+      }
+      // Rim accent that shifts every other bar, so the loop does not lock up.
+      if (step === 9 && this.musicBeat % 24 >= 12) {
+        this.drumHit(ctx, mg, t, 2600, 1500, 0.04, 'highpass', 0.035);
+      }
+
+      // Plucked melody on the group downbeats.
+      if (step % 3 === 0) {
+        const hz = this.WAY_PLUCK[Math.floor(this.musicBeat / 3) % this.WAY_PLUCK.length];
+        this.arpNote(ctx, mg, t, hz, EIGHTH * 2.2, 0.05);
+      }
+
+      // Sustained open fifth under the whole bar.
+      if (step === 0) {
+        this.droneNote(ctx, mg, t, 73.4, 'triangle', EIGHTH * 12 * 0.98, 0.065, 180);
+        this.padNote(ctx, mg, t, 110, EIGHTH * 12 * 0.9, 0.03);
+      }
+
+      this.wayNextStep += EIGHTH;
       this.musicBeat++;
     }
   }

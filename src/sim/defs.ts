@@ -21,7 +21,15 @@ export type ShapeId =
   | 'mote'
   | 'raider'
   | 'phantom'
-  | 'sentinel';
+  | 'sentinel'
+  // Wayfarers — walking machines, folding legs, slung cargo.
+  | 'porter'
+  | 'drifter'
+  | 'rambler'
+  | 'lofter'
+  | 'tinker'
+  | 'skipper'
+  | 'braceback';
 
 export interface UnitDef {
   id: string;
@@ -188,7 +196,7 @@ const CONCORD_UNITS: UnitDef[] = [
     armor: 1,
     speed: 62,
     radius: 10,
-    damage: 34,
+    damage: 32,
     range: t(8.5),
     cooldown: 62,
     ranged: true,
@@ -549,9 +557,9 @@ const TESSELLATE_UNITS: UnitDef[] = [
     armor: 1,
     speed: 56,
     radius: 10,
-    damage: 30,
+    damage: 33,
     range: t(9),
-    cooldown: 68,
+    cooldown: 64,
     ranged: true,
     splash: t(1.4),
     sight: t(10.5),
@@ -702,6 +710,374 @@ const TESSELLATE_UNITS: UnitDef[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Wayfarers — nomadic salvagers. Their headquarters packs up and walks to the
+// next field, so they trade a little staying power for reach.
+//
+// Every entry below is tuned to sit between its Concord and Tessellate
+// counterparts, so no faction has a strictly better unit in any slot. DPS is
+// damage / cooldown * 30 (the tick rate).
+// ---------------------------------------------------------------------------
+
+const WAYFARER_UNITS: UnitDef[] = [
+  {
+    id: 'porter',
+    name: 'Porter',
+    faction: 'wayfarer',
+    role: 'Worker',
+    hp: 68, // drone 70 / mote 65
+    armor: 0,
+    speed: 99, // drone 96 / mote 102
+    radius: 7,
+    damage: 5,
+    range: t(0.9),
+    cooldown: 22,
+    ranged: false,
+    splash: 0,
+    sight: t(7),
+    supply: 1,
+    costScrap: 50,
+    costLumen: 0,
+    buildTime: sec(8),
+    worker: true,
+    from: 'caravan',
+    hotkey: 'Q',
+    shape: 'porter',
+    size: 7,
+    blurb: 'Three-legged hauler. Mines scrap and lumen, raises structures.',
+  },
+  {
+    id: 'drifter',
+    name: 'Drifter',
+    faction: 'wayfarer',
+    role: 'Line infantry',
+    hp: 102, // lancer 110 / shard 95
+    armor: 0,
+    speed: 87,
+    radius: 8,
+    damage: 10,
+    cooldown: 26, // 11.5 DPS — lancer 11.25, shard 11.79
+    range: t(4.75),
+    ranged: true,
+    splash: 0,
+    sight: t(8.25),
+    supply: 2,
+    costScrap: 78,
+    costLumen: 0,
+    buildTime: sec(10),
+    worker: false,
+    from: 'workshop',
+    hotkey: 'Q',
+    shape: 'drifter',
+    size: 9,
+    blurb: 'Canopied rifleman. Middling range, steady output.',
+  },
+  {
+    id: 'rambler',
+    name: 'Rambler',
+    faction: 'wayfarer',
+    role: 'Breacher',
+    hp: 220, // scorcher 230 / prism 210
+    armor: 1,
+    speed: 85,
+    radius: 10,
+    damage: 17,
+    cooldown: 26, // 19.6 DPS — scorcher 19.3, prism 19.2
+    range: t(1.45),
+    ranged: false,
+    splash: 0,
+    sight: t(7),
+    supply: 3,
+    costScrap: 112,
+    costLumen: 15,
+    buildTime: sec(13),
+    worker: false,
+    from: 'workshop',
+    hotkey: 'W',
+    shape: 'rambler',
+    size: 11,
+    blurb: 'Striding bruiser. Walks over rough ground into the line.',
+  },
+  {
+    id: 'skipper',
+    name: 'Skipper',
+    faction: 'wayfarer',
+    role: 'Skirmisher',
+    hp: 78, // raider 85 / phantom 70
+    armor: 0,
+    speed: 161,
+    radius: 7,
+    damage: 12,
+    cooldown: 21, // 17.1 DPS — raider 16.5, phantom 19.1
+    range: t(4.25),
+    ranged: true,
+    splash: 0,
+    sight: t(9.25),
+    supply: 1,
+    costScrap: 58,
+    costLumen: 0,
+    buildTime: sec(9),
+    worker: false,
+    from: 'workshop',
+    hotkey: 'E',
+    shape: 'skipper',
+    size: 8,
+    blurb: 'Sail-rigged scout. Leans into turns; harass and run.',
+  },
+  {
+    id: 'lofter',
+    name: 'Lofter',
+    faction: 'wayfarer',
+    role: 'Siege',
+    hp: 155, // warden 160 / obelisk 150
+    armor: 1,
+    speed: 59,
+    radius: 10,
+    damage: 32,
+    cooldown: 62, // 15.48 DPS — matched to warden and obelisk
+    range: t(8.75),
+    ranged: true,
+    splash: t(1.3),
+    sight: t(10.25),
+    supply: 4,
+    costScrap: 142,
+    costLumen: 90,
+    buildTime: sec(20),
+    worker: false,
+    from: 'loomworks',
+    hotkey: 'Q',
+    shape: 'lofter',
+    size: 12,
+    blurb: 'Walking sling. Lobs salvage at range; helpless up close.',
+  },
+  {
+    id: 'tinker',
+    name: 'Tinker',
+    faction: 'wayfarer',
+    role: 'Support',
+    hp: 60,
+    armor: 0,
+    speed: 110,
+    radius: 7,
+    damage: 0,
+    range: t(0),
+    cooldown: 24,
+    ranged: false,
+    splash: 0,
+    sight: t(7),
+    supply: 1,
+    costScrap: 60,
+    costLumen: 25,
+    buildTime: sec(10),
+    worker: false,
+    heals: true,
+    // 4 per 24 ticks = 0.167 hp/tick, the same rate as the Medic's 3 per 18.
+    healAmount: 4,
+    healRange: t(3.5),
+    from: 'loomworks',
+    hotkey: 'W',
+    shape: 'tinker',
+    size: 8,
+    blurb: 'Field mechanic. Patches nearby machines. No attack.',
+  },
+  {
+    id: 'braceback',
+    name: 'Braceback',
+    faction: 'wayfarer',
+    role: 'Heavy walker',
+    hp: 345, // juggernaut 350 / sentinel 340
+    armor: 2,
+    speed: 50,
+    radius: 11,
+    damage: 26,
+    cooldown: 20, // 39 DPS — juggernaut 43.6, sentinel 33.3 (+splash)
+    range: t(1.8), // reach is its edge: it plants and strikes first
+    ranged: false,
+    splash: 0,
+    sight: t(7),
+    supply: 4,
+    costScrap: 185,
+    costLumen: 72,
+    buildTime: sec(22),
+    worker: false,
+    from: 'loomworks',
+    hotkey: 'E',
+    shape: 'braceback',
+    size: 12,
+    blurb: 'Plants its front legs before it swings. Longest melee reach.',
+  },
+  {
+    id: 'wayfarer_wpn',
+    name: 'Honed Salvage',
+    faction: 'wayfarer',
+    role: 'Upgrade',
+    hp: 1,
+    armor: 0,
+    speed: 0,
+    radius: 0,
+    damage: 0,
+    range: 0,
+    cooldown: 1,
+    ranged: false,
+    splash: 0,
+    sight: 0,
+    supply: 0,
+    costScrap: 115,
+    costLumen: 65,
+    buildTime: sec(28),
+    worker: false,
+    isUpgrade: true,
+    upgradeKind: 'weapon',
+    from: 'loomworks',
+    hotkey: 'R',
+    shape: 'hexlet',
+    size: 0,
+    blurb: '+3 damage to all Wayfarer units. One-time research.',
+  },
+  {
+    id: 'wayfarer_arm',
+    name: 'Layered Hide',
+    faction: 'wayfarer',
+    role: 'Upgrade',
+    hp: 1,
+    armor: 0,
+    speed: 0,
+    radius: 0,
+    damage: 0,
+    range: 0,
+    cooldown: 1,
+    ranged: false,
+    splash: 0,
+    sight: 0,
+    supply: 0,
+    costScrap: 95,
+    costLumen: 85,
+    buildTime: sec(25),
+    worker: false,
+    isUpgrade: true,
+    upgradeKind: 'armor',
+    from: 'loomworks',
+    hotkey: 'T',
+    shape: 'hexlet',
+    size: 0,
+    blurb: '+2 armor to all Wayfarer units. One-time research.',
+  },
+];
+
+const WAYFARER_BUILDINGS: BuildingDef[] = [
+  {
+    id: 'caravan',
+    name: 'Caravan',
+    faction: 'wayfarer',
+    role: 'Headquarters',
+    // Slightly under the other HQs: it can walk out of trouble instead.
+    hp: 1420,
+    armor: 2,
+    sight: t(9),
+    tilesW: 4,
+    tilesH: 4,
+    costScrap: 400,
+    costLumen: 0,
+    buildTime: sec(40),
+    supplyAdd: 10,
+    isHQ: true,
+    dropOff: true,
+    produces: ['porter'],
+    requires: null,
+    attack: null,
+    hotkey: 'D',
+    blurb: 'Trains porters, accepts cargo, grants 10 supply. Can pack up and walk.',
+  },
+  {
+    id: 'bivouac',
+    name: 'Bivouac',
+    faction: 'wayfarer',
+    role: 'Supply',
+    hp: 485,
+    armor: 1,
+    sight: t(6),
+    tilesW: 2,
+    tilesH: 2,
+    costScrap: 90,
+    costLumen: 0,
+    buildTime: sec(11),
+    supplyAdd: 8,
+    isHQ: false,
+    dropOff: false,
+    produces: [],
+    requires: null,
+    attack: null,
+    hotkey: 'E',
+    blurb: 'Grants 8 supply.',
+  },
+  {
+    id: 'workshop',
+    name: 'Workshop',
+    faction: 'wayfarer',
+    role: 'Military',
+    hp: 885,
+    armor: 1,
+    sight: t(7),
+    tilesW: 3,
+    tilesH: 3,
+    costScrap: 140,
+    costLumen: 0,
+    buildTime: sec(18),
+    supplyAdd: 0,
+    isHQ: false,
+    dropOff: false,
+    produces: ['drifter', 'rambler', 'skipper'],
+    requires: null,
+    attack: null,
+    hotkey: 'F',
+    blurb: 'Builds drifters, ramblers, and skippers.',
+  },
+  {
+    id: 'loomworks',
+    name: 'Loomworks',
+    faction: 'wayfarer',
+    role: 'Tech',
+    hp: 835,
+    armor: 1,
+    sight: t(7),
+    tilesW: 3,
+    tilesH: 3,
+    costScrap: 160,
+    costLumen: 80,
+    buildTime: sec(22),
+    supplyAdd: 0,
+    isHQ: false,
+    dropOff: false,
+    produces: ['lofter', 'tinker', 'braceback', 'wayfarer_wpn', 'wayfarer_arm'],
+    requires: 'workshop',
+    attack: null,
+    hotkey: 'C',
+    blurb: 'Builds lofters, tinkers, and bracebacks. Researches upgrades. Requires a Workshop.',
+  },
+  {
+    id: 'picket',
+    name: 'Picket',
+    faction: 'wayfarer',
+    role: 'Defence',
+    hp: 680,
+    armor: 3,
+    sight: t(8),
+    tilesW: 2,
+    tilesH: 2,
+    costScrap: 110,
+    costLumen: 20,
+    buildTime: sec(14),
+    supplyAdd: 0,
+    isHQ: false,
+    dropOff: false,
+    produces: [],
+    requires: 'workshop',
+    attack: { damage: 13, range: t(6.75), cooldown: 21, splash: 0 },
+    hotkey: 'B',
+    blurb: 'Staked autogun. Requires a Workshop.',
+  },
+];
+
 const TESSELLATE_BUILDINGS: BuildingDef[] = [
   {
     id: 'seedcore',
@@ -820,10 +1196,10 @@ const TESSELLATE_BUILDINGS: BuildingDef[] = [
 // ---------------------------------------------------------------------------
 
 export const UNIT_DEFS: Record<string, UnitDef> = {};
-for (const d of [...CONCORD_UNITS, ...TESSELLATE_UNITS]) UNIT_DEFS[d.id] = d;
+for (const d of [...CONCORD_UNITS, ...TESSELLATE_UNITS, ...WAYFARER_UNITS]) UNIT_DEFS[d.id] = d;
 
 export const BUILDING_DEFS: Record<string, BuildingDef> = {};
-for (const d of [...CONCORD_BUILDINGS, ...TESSELLATE_BUILDINGS]) BUILDING_DEFS[d.id] = d;
+for (const d of [...CONCORD_BUILDINGS, ...TESSELLATE_BUILDINGS, ...WAYFARER_BUILDINGS]) BUILDING_DEFS[d.id] = d;
 
 export function isUnitDef(defId: string): boolean {
   return Object.prototype.hasOwnProperty.call(UNIT_DEFS, defId);
@@ -841,6 +1217,13 @@ export function buildingDef(defId: string): BuildingDef {
   return d;
 }
 
+/**
+ * Visual family for a faction's structures. Unit silhouettes are chosen per
+ * unit via ShapeId; this picks the building styling and is the thing to extend
+ * when a new faction is added, rather than another `=== 'tessellate'` test.
+ */
+export type FactionStyle = 'industrial' | 'crystal' | 'nomad';
+
 export interface FactionInfo {
   id: FactionId;
   name: string;
@@ -848,11 +1231,23 @@ export interface FactionInfo {
   hq: string;
   worker: string;
   supplyBuilding: string;
+  /**
+   * Named structural roles. The AI used to reach into `buildMenu` by index
+   * (`[1]` military, `[2]` tech, `[3]` defence); a faction whose menu was
+   * ordered differently would have made it quietly build nothing all match.
+   */
+  militaryBuilding: string;
+  techBuilding: string;
+  defenceBuilding: string;
   /** Build-menu order for worker build commands. */
   buildMenu: string[];
   primary: string;
   accent: string;
   dark: string;
+  /** Structure styling family. */
+  style: FactionStyle;
+  /** Weapon muzzle-flash tint. */
+  muzzle: string;
 }
 
 export const FACTIONS: Record<FactionId, FactionInfo> = {
@@ -863,10 +1258,15 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     hq: 'depot',
     worker: 'drone',
     supplyBuilding: 'habitat',
+    militaryBuilding: 'forge',
+    techBuilding: 'arsenal',
+    defenceBuilding: 'bulwark',
     buildMenu: ['habitat', 'forge', 'arsenal', 'bulwark'],
     primary: '#f0a23c',
     accent: '#ffd9a0',
     dark: '#6d3f10',
+    style: 'industrial',
+    muzzle: '#ffce7a',
   },
   tessellate: {
     id: 'tessellate',
@@ -875,12 +1275,47 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     hq: 'seedcore',
     worker: 'mote',
     supplyBuilding: 'strata',
+    militaryBuilding: 'crucible',
+    techBuilding: 'conflux',
+    defenceBuilding: 'spike',
     buildMenu: ['strata', 'crucible', 'conflux', 'spike'],
     primary: '#49d6e0',
     accent: '#c6f6ff',
     dark: '#114a56',
+    style: 'crystal',
+    muzzle: '#8ff5ff',
+  },
+  wayfarer: {
+    id: 'wayfarer',
+    name: 'The Wayfarers',
+    tagline: 'Nothing is home. Everything is carried.',
+    hq: 'caravan',
+    worker: 'porter',
+    supplyBuilding: 'bivouac',
+    militaryBuilding: 'workshop',
+    techBuilding: 'loomworks',
+    defenceBuilding: 'picket',
+    buildMenu: ['bivouac', 'workshop', 'loomworks', 'picket'],
+    primary: '#b8d14a',
+    accent: '#e9f5b0',
+    dark: '#4a5312',
+    style: 'nomad',
+    muzzle: '#e2f59a',
   },
 };
+
+/** Every playable faction, in menu order. */
+export const FACTION_IDS = Object.keys(FACTIONS) as FactionId[];
+
+/**
+ * Picks an opponent faction for `self`. Used wherever the game needs "someone
+ * other than me" — previously a two-faction ternary, which silently returned
+ * the wrong thing as soon as a third faction existed.
+ */
+export function opposingFaction(self: FactionId, offset = 1): FactionId {
+  const i = FACTION_IDS.indexOf(self);
+  return FACTION_IDS[(i + offset) % FACTION_IDS.length];
+}
 
 // --- Economy tuning -------------------------------------------------------
 

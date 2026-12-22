@@ -8,7 +8,7 @@ export type Owner = 0 | PlayerId;
 export const MAX_PLAYERS = 8;
 export const ALL_PLAYER_IDS: readonly PlayerId[] = [1, 2, 3, 4, 5, 6, 7, 8];
 
-export type FactionId = 'concord' | 'tessellate';
+export type FactionId = 'concord' | 'tessellate' | 'wayfarer';
 export type ResourceKind = 'scrap' | 'lumen';
 
 export enum EKind {

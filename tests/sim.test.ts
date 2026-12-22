@@ -10,7 +10,7 @@ import { EKind } from '../src/sim/types';
 import type { FactionId, PlayerId } from '../src/sim/types';
 import { canPlaceBuilding, enqueueUnit } from '../src/sim/production';
 import { isVisible } from '../src/sim/fog';
-import { BUILDING_DEFS, FACTIONS, buildingDef, unitDef } from '../src/sim/defs';
+import { BUILDING_DEFS, FACTIONS, FACTION_IDS, UNIT_DEFS, buildingDef, opposingFaction, unitDef } from '../src/sim/defs';
 
 /** Two players on opposing teams — the shape most of these tests assume. */
 const duel = (seed: number, a: FactionId, b: FactionId) =>
@@ -174,6 +174,177 @@ describe('SpatialHash', () => {
     const out: number[] = [];
     h.query(10, 10, 100, out);
     expect(out).toEqual([]);
+  });
+});
+
+describe('faction integrity', () => {
+  const ALL: FactionId[] = ['concord', 'tessellate', 'wayfarer'];
+
+  it('has a FACTIONS entry for every FactionId', () => {
+    for (const id of ALL) {
+      expect(FACTIONS[id], `missing FACTIONS entry for ${id}`).toBeTruthy();
+      expect(FACTIONS[id].id).toBe(id);
+    }
+    expect(FACTION_IDS.slice().sort()).toEqual(ALL.slice().sort());
+  });
+
+  it('points every faction at structures and units that exist', () => {
+    for (const id of ALL) {
+      const f = FACTIONS[id];
+      for (const key of ['hq', 'supplyBuilding', 'militaryBuilding', 'techBuilding', 'defenceBuilding'] as const) {
+        const b = BUILDING_DEFS[f[key]];
+        expect(b, `${id}.${key} -> ${f[key]} is not a building`).toBeTruthy();
+        expect(b.faction).toBe(id);
+      }
+      expect(UNIT_DEFS[f.worker]?.worker, `${id}.worker must be a worker`).toBe(true);
+      for (const b of f.buildMenu) {
+        expect(BUILDING_DEFS[b], `${id} buildMenu -> ${b}`).toBeTruthy();
+      }
+    }
+  });
+
+  /**
+   * Factions name their units differently on purpose — Concord fields a
+   * "Heavy tank", Tessellate a "Heavy guardian". What has to match is the
+   * structural slot each one fills, so no faction has an option the others
+   * lack. Support and Infiltrator are the same slot, filled to taste.
+   */
+  const SLOT_OF: Record<string, string> = {
+    Worker: 'worker',
+    'Line infantry': 'line',
+    Breacher: 'breacher',
+    Siege: 'siege',
+    Skirmisher: 'skirmisher',
+    Support: 'support',
+    Infiltrator: 'support',
+    'Heavy tank': 'heavy',
+    'Heavy guardian': 'heavy',
+    'Heavy walker': 'heavy',
+  };
+
+  it('gives every faction the same structural slots', () => {
+    const slotSets = ALL.map((id) =>
+      Object.values(UNIT_DEFS)
+        .filter((u) => u.faction === id && !u.isUpgrade)
+        .map((u) => {
+          const slot = SLOT_OF[u.role];
+          expect(slot, `${u.id} has unmapped role "${u.role}"`).toBeTruthy();
+          return slot;
+        })
+        .sort()
+        .join(','),
+    );
+    expect(new Set(slotSets).size, `slots differ: ${slotSets.join(' | ')}`).toBe(1);
+  });
+
+  it('gives every faction a weapon and an armor upgrade', () => {
+    for (const id of ALL) {
+      const ups = Object.values(UNIT_DEFS).filter((u) => u.faction === id && u.isUpgrade);
+      expect(ups.map((u) => u.upgradeKind).sort()).toEqual(['armor', 'weapon']);
+    }
+  });
+
+  it('never collides hotkeys inside one production building', () => {
+    for (const b of Object.values(BUILDING_DEFS)) {
+      const keys = b.produces.map((u) => unitDef(u).hotkey);
+      expect(new Set(keys).size, `${b.id} hotkeys: ${keys.join(',')}`).toBe(keys.length);
+    }
+  });
+
+  it('routes every unit to a building that actually trains it', () => {
+    for (const u of Object.values(UNIT_DEFS)) {
+      const b = BUILDING_DEFS[u.from];
+      expect(b, `${u.id}.from -> ${u.from}`).toBeTruthy();
+      expect(b.produces, `${b.id} does not produce ${u.id}`).toContain(u.id);
+    }
+  });
+
+  /**
+   * Scores a combat unit's value for its price. Raw DPS or raw bulk alone are
+   * misleading — a frailer unit that outranges and outruns its counterpart is
+   * not weaker. This folds in the things that actually trade off against each
+   * other, so "equal" means equal on the whole package.
+   */
+  const powerPerCost = (u: (typeof UNIT_DEFS)[string]): number => {
+    const dps = (u.damage / u.cooldown) * 30;
+    const rangeF = 1 + u.range / (8 * TILE);
+    const speedF = u.speed / 100;
+    const splashF = 1 + u.splash / TILE;
+    const cost = u.costScrap + u.costLumen;
+    return (dps * u.hp * rangeF * speedF * splashF) / cost;
+  };
+
+  it('keeps the three factions within a tight power band', () => {
+    // Every faction's unit in a given slot must be worth roughly the same per
+    // point of cost. This is the test that stops the faction pick itself from
+    // deciding the match — and it is what caught Warden outclassing Obelisk.
+    const slots = ['Line infantry', 'Breacher', 'Siege', 'Skirmisher'];
+    for (const role of slots) {
+      const peers = ALL.map(
+        (id) => Object.values(UNIT_DEFS).find((u) => u.faction === id && u.role === role)!,
+      );
+      const scores = peers.map(powerPerCost);
+      const lo = Math.min(...scores);
+      const hi = Math.max(...scores);
+      const detail = peers.map((p, i) => `${p.id}=${scores[i].toFixed(1)}`).join(' ');
+      expect(hi / lo, `${role}: ${detail}`).toBeLessThan(1.2);
+    }
+  });
+
+  it('keeps each faction worth the same in total', () => {
+    const totals = ALL.map((id) => {
+      const combat = Object.values(UNIT_DEFS).filter(
+        (u) => u.faction === id && !u.isUpgrade && !u.worker && u.damage > 0,
+      );
+      return combat.reduce((n, u) => n + powerPerCost(u), 0) / combat.length;
+    });
+    const lo = Math.min(...totals);
+    const hi = Math.max(...totals);
+    const detail = ALL.map((id, i) => `${id}=${totals[i].toFixed(1)}`).join(' ');
+    expect(hi / lo, `average unit value: ${detail}`).toBeLessThan(1.2);
+  });
+
+  it('starts all three factions with identical economy', () => {
+    for (const id of ALL) {
+      const worker = UNIT_DEFS[FACTIONS[id].worker];
+      expect(worker.costScrap).toBe(50);
+      expect(worker.supply).toBe(1);
+      expect(buildingDef(FACTIONS[id].hq).supplyAdd).toBe(10);
+      expect(buildingDef(FACTIONS[id].supplyBuilding).supplyAdd).toBe(8);
+      expect(buildingDef(FACTIONS[id].supplyBuilding).costScrap).toBe(90);
+    }
+  });
+
+  it('builds a working match for every faction', () => {
+    for (const id of ALL) {
+      const w = createMatch({
+        seed: 31415,
+        players: [
+          { id: 1, faction: id, team: 1, isAI: false },
+          { id: 2, faction: opposingFaction(id), team: 2, isAI: true },
+        ],
+      });
+      const info = FACTIONS[id];
+      expect(w.countOwned(1, info.hq), `${id} HQ`).toBe(1);
+      expect(w.countOwned(1, info.worker), `${id} workers`).toBeGreaterThan(0);
+      expect(w.players[1].supplyCap).toBeGreaterThan(0);
+    }
+  });
+
+  it('lets a Wayfarer AI build and fight like any other faction', () => {
+    const w = createMatch({
+      seed: 777,
+      players: [
+        { id: 1, faction: 'wayfarer', team: 1, isAI: true },
+        { id: 2, faction: 'concord', team: 2, isAI: true },
+      ],
+    });
+    const ais = [new AiController(1, 'veteran'), new AiController(2, 'veteran')];
+    for (let i = 0; i < 4000; i++) stepWorld(w, ais);
+    // The positional buildMenu bug would show up here as an AI that never
+    // leaves its starting HQ.
+    expect(w.countOwned(1, 'workshop'), 'wayfarer AI built no military').toBeGreaterThan(0);
+    expect(w.players[1].unitsBuilt).toBeGreaterThan(5);
   });
 });
 

@@ -64,7 +64,7 @@ export function tryAttack(w: World, e: Entity, def: UnitDef, target: Entity): bo
   if (def.ranged) {
     w.cue(def.splash > 0 ? 'shootHeavy' : 'shoot');
     spawnProjectile(w, e, target, totalDamage, def.splash, def.range);
-    const muzzleColor = def.faction === 'tessellate' ? '#8ff5ff' : '#ffce7a';
+    const muzzleColor = FACTIONS[def.faction].muzzle;
     w.effects.push({
       kind: 'muzzle',
       x: e.x + Math.cos(e.facing) * e.radius * 1.3,

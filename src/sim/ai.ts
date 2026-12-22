@@ -136,17 +136,17 @@ export class AiController {
     let want: string | null = null;
     if (supplyHeadroom <= 4 && me.supplyCap < 120) {
       want = info.supplyBuilding;
-    } else if (built(info.buildMenu[1]) === 0) {
-      want = info.buildMenu[1]; // forge / crucible
+    } else if (built(info.militaryBuilding) === 0) {
+      want = info.militaryBuilding;
     } else if (
-      built(info.buildMenu[1]) < this.profile.maxProductionBuildings &&
+      built(info.militaryBuilding) < this.profile.maxProductionBuildings &&
       me.scrap > 320
     ) {
-      want = info.buildMenu[1];
-    } else if (built(info.buildMenu[2]) === 0 && me.scrap > 240 && me.lumen > 90) {
-      want = info.buildMenu[2]; // arsenal / conflux
-    } else if (built(info.buildMenu[3]) < this.profile.turrets && me.scrap > 260) {
-      want = info.buildMenu[3]; // bulwark / spike
+      want = info.militaryBuilding;
+    } else if (built(info.techBuilding) === 0 && me.scrap > 240 && me.lumen > 90) {
+      want = info.techBuilding;
+    } else if (built(info.defenceBuilding) < this.profile.turrets && me.scrap > 260) {
+      want = info.defenceBuilding;
     } else if (supplyHeadroom <= 10 && me.supplyCap < 120) {
       want = info.supplyBuilding;
     }

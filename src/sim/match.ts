@@ -1,3 +1,4 @@
+import { FACTION_IDS } from './defs';
 import type { AiDifficulty } from './ai';
 import type { MapType } from './mapgen';
 import { PLAYER_COLORS } from './colors';
@@ -67,7 +68,7 @@ export function defaultSlots(): Slot[] {
     out.push({
       id,
       kind,
-      faction: i % 2 === 1 ? 'concord' : 'tessellate',
+      faction: FACTION_IDS[(i - 1) % FACTION_IDS.length],
       team: i,
       aiDifficulty: 'veteran',
       name: defaultSlotName(id, kind, 'veteran'),

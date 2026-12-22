@@ -1,4 +1,4 @@
-import type { ShapeId } from '../sim/defs';
+import type { FactionStyle, ShapeId } from '../sim/defs';
 import type { PlayerPalette } from '../sim/colors';
 
 type Ctx = CanvasRenderingContext2D;
@@ -646,6 +646,364 @@ export function drawUnitShape(
       break;
     }
 
+    // ---- Wayfarers: walking frames, folding legs, slung cargo --------------
+    // Read by their legs. Concord rolls on tracks and wheels, Tessellate
+    // floats; every Wayfarer machine stands on visible jointed limbs, so the
+    // faction is identifiable from outline alone even at a distance.
+
+    case 'porter': {
+      // Three-legged hauler: tripod stance, drum body, cargo sling underneath.
+      const lw = Math.max(1, size * 0.14);
+      ctx.lineWidth = lw;
+      // Legs at 120° — two forward, one trailing.
+      ctx.strokeStyle = pal.dim;
+      ctx.lineWidth = size * 0.17;
+      for (const a of [-2.2, 0.0, 2.2]) {
+        const kx = Math.cos(a) * size * 0.72;
+        const ky = Math.sin(a) * size * 0.72;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(kx * 0.55, ky * 0.55); // knee
+        ctx.lineTo(kx, ky);
+        ctx.stroke();
+        // Foot pad
+        ctx.fillStyle = pal.dim;
+        ctx.beginPath();
+        ctx.arc(kx, ky, size * 0.13, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Cargo sling slung beneath the frame.
+      ctx.fillStyle = pal.dim;
+      ctx.beginPath();
+      ctx.ellipse(-size * 0.1, size * 0.1, size * 0.4, size * 0.26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Drum body
+      ctx.strokeStyle = pal.edge;
+      ctx.lineWidth = lw;
+      ctx.fillStyle = pal.body;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, size * 0.5, size * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Forward sensor lamp
+      ctx.fillStyle = pal.glow;
+      ctx.beginPath();
+      ctx.arc(size * 0.3, 0, size * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'drifter': {
+      // Canopied rifleman: two folding legs under a stretched fabric awning.
+      const lw = Math.max(1, size * 0.14);
+      ctx.lineWidth = size * 0.14;
+      ctx.strokeStyle = pal.dim;
+      for (const oy of [-0.42, 0.42]) {
+        ctx.beginPath();
+        ctx.moveTo(-size * 0.1, oy * size * 0.5);
+        ctx.lineTo(-size * 0.42, oy * size);
+        ctx.lineTo(-size * 0.12, oy * size * 1.35);
+        ctx.stroke();
+      }
+      // Fabric canopy — a shallow arc, the faction's signature.
+      ctx.fillStyle = pal.dim;
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.62, -size * 0.62);
+      ctx.quadraticCurveTo(size * 0.25, -size * 1.05, size * 0.6, -size * 0.3);
+      ctx.lineTo(size * 0.42, -size * 0.18);
+      ctx.quadraticCurveTo(size * 0.1, -size * 0.72, -size * 0.56, -size * 0.44);
+      ctx.closePath();
+      ctx.fill();
+      // Torso
+      ctx.lineWidth = lw;
+      ctx.strokeStyle = pal.edge;
+      ctx.fillStyle = pal.body;
+      poly(ctx, [
+        [size * 0.46, size * 0.3],
+        [size * 0.52, -size * 0.3],
+        [-size * 0.2, -size * 0.46],
+        [-size * 0.44, 0],
+        [-size * 0.2, size * 0.46],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+      // Visor
+      ctx.fillStyle = pal.glow;
+      ctx.beginPath();
+      ctx.arc(size * 0.3, 0, size * 0.13, 0, Math.PI * 2);
+      ctx.fill();
+      // Long rifle
+      ctx.fillStyle = pal.edge;
+      ctx.fillRect(size * 0.44, -size * 0.08, size * 0.82, size * 0.16);
+      break;
+    }
+
+    case 'rambler': {
+      // Breacher: hunched frame striding on two heavy forward limbs.
+      const lw = Math.max(1, size * 0.15);
+      ctx.lineWidth = size * 0.2;
+      ctx.strokeStyle = pal.dim;
+      // Heavy forward legs, mid-stride (one extended, one gathered).
+      ctx.beginPath();
+      ctx.moveTo(size * 0.1, -size * 0.4);
+      ctx.lineTo(size * 0.62, -size * 0.74);
+      ctx.lineTo(size * 0.52, -size * 1.1);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(size * 0.1, size * 0.4);
+      ctx.lineTo(size * 0.38, size * 0.82);
+      ctx.lineTo(size * 0.72, size * 0.98);
+      ctx.stroke();
+      // Trailing limb
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.35, 0);
+      ctx.lineTo(-size * 0.85, size * 0.3);
+      ctx.stroke();
+      // Hunched body
+      ctx.lineWidth = lw;
+      ctx.strokeStyle = pal.edge;
+      ctx.fillStyle = pal.body;
+      poly(ctx, [
+        [size * 0.72, 0],
+        [size * 0.34, -size * 0.58],
+        [-size * 0.44, -size * 0.6],
+        [-size * 0.7, 0],
+        [-size * 0.44, size * 0.6],
+        [size * 0.34, size * 0.58],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+      // Ram plate
+      ctx.fillStyle = pal.edge;
+      poly(ctx, [
+        [size * 0.72, -size * 0.34],
+        [size * 1.05, -size * 0.16],
+        [size * 1.05, size * 0.16],
+        [size * 0.72, size * 0.34],
+      ]);
+      ctx.fill();
+      ctx.fillStyle = pal.glow;
+      ctx.fillRect(-size * 0.1, -size * 0.14, size * 0.3, size * 0.28);
+      break;
+    }
+
+    case 'skipper': {
+      // Sail scout: triangular sail raked back, slim hull, one outrigger.
+      const lw = Math.max(1, size * 0.13);
+      ctx.lineWidth = lw;
+      // Outrigger float and spar
+      ctx.strokeStyle = pal.dim;
+      ctx.lineWidth = size * 0.1;
+      ctx.beginPath();
+      ctx.moveTo(0, size * 0.2);
+      ctx.lineTo(-size * 0.1, size * 0.78);
+      ctx.stroke();
+      ctx.fillStyle = pal.dim;
+      ctx.beginPath();
+      ctx.ellipse(-size * 0.12, size * 0.84, size * 0.42, size * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Sail — the silhouette that names the unit.
+      ctx.fillStyle = pal.body;
+      ctx.strokeStyle = pal.edge;
+      ctx.lineWidth = lw;
+      poly(ctx, [
+        [size * 0.46, -size * 0.1],
+        [-size * 0.3, -size * 1.18],
+        [-size * 0.56, -size * 0.06],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+      // Mast
+      ctx.strokeStyle = pal.edge;
+      ctx.lineWidth = size * 0.09;
+      ctx.beginPath();
+      ctx.moveTo(size * 0.46, -size * 0.1);
+      ctx.lineTo(-size * 0.3, -size * 1.18);
+      ctx.stroke();
+      // Slim hull
+      ctx.fillStyle = pal.dim;
+      poly(ctx, [
+        [size * 0.92, 0],
+        [size * 0.2, -size * 0.3],
+        [-size * 0.72, -size * 0.2],
+        [-size * 0.72, size * 0.2],
+        [size * 0.2, size * 0.3],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.glow;
+      ctx.beginPath();
+      ctx.arc(size * 0.4, 0, size * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'lofter': {
+      // Walking sling: tall A-frame with a counterweighted throwing arm.
+      const lw = Math.max(1, size * 0.13);
+      ctx.strokeStyle = pal.dim;
+      ctx.lineWidth = size * 0.15;
+      // Four splayed legs
+      for (const [lx, ly] of [[-0.55, -0.8], [-0.55, 0.8], [0.5, -0.72], [0.5, 0.72]]) {
+        ctx.beginPath();
+        ctx.moveTo(lx * size * 0.4, ly * size * 0.3);
+        ctx.lineTo(lx * size, ly * size);
+        ctx.stroke();
+      }
+      // Platform
+      ctx.lineWidth = lw;
+      ctx.strokeStyle = pal.edge;
+      ctx.fillStyle = pal.body;
+      poly(ctx, [
+        [size * 0.5, size * 0.44],
+        [size * 0.5, -size * 0.44],
+        [-size * 0.6, -size * 0.52],
+        [-size * 0.6, size * 0.52],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+      // A-frame mast
+      ctx.strokeStyle = pal.edge;
+      ctx.lineWidth = size * 0.11;
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.3, -size * 0.3);
+      ctx.lineTo(size * 0.05, -size * 0.95);
+      ctx.lineTo(-size * 0.3, size * 0.3);
+      ctx.stroke();
+      // Throwing arm reaching forward
+      ctx.lineWidth = size * 0.13;
+      ctx.beginPath();
+      ctx.moveTo(size * 0.05, -size * 0.95);
+      ctx.lineTo(size * 1.08, -size * 0.34);
+      ctx.stroke();
+      // Sling pouch
+      ctx.fillStyle = pal.glow;
+      ctx.beginPath();
+      ctx.arc(size * 1.12, -size * 0.3, size * 0.17, 0, Math.PI * 2);
+      ctx.fill();
+      // Counterweight
+      ctx.fillStyle = pal.dim;
+      ctx.beginPath();
+      ctx.arc(-size * 0.42, 0, size * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'tinker': {
+      // Field mechanic: small walker with a canopy and two tool arms.
+      const lw = Math.max(1, size * 0.13);
+      ctx.strokeStyle = pal.dim;
+      ctx.lineWidth = size * 0.13;
+      for (const oy of [-0.5, 0.5]) {
+        ctx.beginPath();
+        ctx.moveTo(-size * 0.1, oy * size * 0.4);
+        ctx.lineTo(-size * 0.3, oy * size * 0.95);
+        ctx.stroke();
+      }
+      // Canopy
+      ctx.fillStyle = pal.dim;
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.5, -size * 0.5);
+      ctx.quadraticCurveTo(size * 0.1, -size * 0.92, size * 0.5, -size * 0.3);
+      ctx.lineTo(size * 0.34, -size * 0.2);
+      ctx.quadraticCurveTo(size * 0.0, -size * 0.62, -size * 0.44, -size * 0.34);
+      ctx.closePath();
+      ctx.fill();
+      // Body
+      ctx.lineWidth = lw;
+      ctx.strokeStyle = pal.edge;
+      ctx.fillStyle = pal.body;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, size * 0.46, size * 0.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Tool arms
+      ctx.strokeStyle = pal.edge;
+      ctx.lineWidth = size * 0.1;
+      for (const oy of [-0.34, 0.34]) {
+        ctx.beginPath();
+        ctx.moveTo(size * 0.3, oy * size);
+        ctx.lineTo(size * 0.82, oy * size * 1.5);
+        ctx.stroke();
+      }
+      // Repair spark — the green cross reads as "support" at a glance.
+      ctx.fillStyle = '#9bf07a';
+      ctx.fillRect(-size * 0.11, -size * 0.34, size * 0.22, size * 0.68);
+      ctx.fillRect(-size * 0.34, -size * 0.11, size * 0.68, size * 0.22);
+      break;
+    }
+
+    case 'braceback': {
+      // Heavy walker braced to strike: front legs planted wide and dug in.
+      const lw = Math.max(1, size * 0.15);
+      ctx.strokeStyle = pal.dim;
+      ctx.lineWidth = size * 0.22;
+      // Planted front legs, angled forward into the ground.
+      for (const oy of [-0.62, 0.62]) {
+        ctx.beginPath();
+        ctx.moveTo(size * 0.2, oy * size * 0.5);
+        ctx.lineTo(size * 0.78, oy * size * 0.86);
+        ctx.lineTo(size * 1.0, oy * size * 1.18);
+        ctx.stroke();
+      }
+      // Rear legs gathered
+      ctx.lineWidth = size * 0.17;
+      for (const oy of [-0.5, 0.5]) {
+        ctx.beginPath();
+        ctx.moveTo(-size * 0.3, oy * size * 0.5);
+        ctx.lineTo(-size * 0.78, oy * size * 0.92);
+        ctx.stroke();
+      }
+      // Broad armoured carapace
+      ctx.lineWidth = lw;
+      ctx.strokeStyle = pal.edge;
+      ctx.fillStyle = pal.body;
+      poly(ctx, [
+        [size * 0.66, size * 0.5],
+        [size * 0.66, -size * 0.5],
+        [size * 0.2, -size * 0.82],
+        [-size * 0.6, -size * 0.74],
+        [-size * 0.88, 0],
+        [-size * 0.6, size * 0.74],
+        [size * 0.2, size * 0.82],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+      // Dorsal ridge plates
+      ctx.fillStyle = pal.dim;
+      for (const rx of [-0.4, -0.05, 0.3]) {
+        ctx.fillRect(rx * size, -size * 0.2, size * 0.16, size * 0.4);
+      }
+      // Striking maul held forward
+      ctx.fillStyle = pal.edge;
+      ctx.fillRect(size * 0.6, -size * 0.14, size * 0.5, size * 0.28);
+      poly(ctx, [
+        [size * 1.1, -size * 0.36],
+        [size * 1.42, -size * 0.2],
+        [size * 1.42, size * 0.2],
+        [size * 1.1, size * 0.36],
+      ]);
+      ctx.fill();
+      ctx.fillStyle = pal.glow;
+      ctx.beginPath();
+      ctx.arc(size * 0.1, 0, size * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    default: {
+      // A new ShapeId with no case here would otherwise draw nothing at all —
+      // an invisible unit that still moves, fights and dies. This makes that a
+      // compile error, and still draws something if one slips through.
+      const _exhaustive: never = shape;
+      void _exhaustive;
+      ctx.fillStyle = pal.body;
+      ngon(ctx, size, 6);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
   }
 }
 
@@ -668,7 +1026,7 @@ export function lookForRole(role: string): BuildingLook {
 
 /**
  * Draws a structure centred at the origin. `w`/`h` are the full footprint in
- * world units; `crystal` picks the Tessellate styling over the Concord one.
+ * world units; `style` picks the faction's structural family.
  */
 export function drawBuildingShape(
   ctx: Ctx,
@@ -676,11 +1034,12 @@ export function drawBuildingShape(
   w: number,
   h: number,
   pal: PlayerPalette,
-  crystal: boolean,
+  style: FactionStyle,
   phase: number,
 ): void {
   const hw = w / 2;
   const hh = h / 2;
+  const crystal = style === 'crystal';
   ctx.lineJoin = 'round';
   ctx.lineWidth = Math.max(1.5, Math.min(w, h) * 0.06);
   ctx.strokeStyle = pal.edge;
@@ -719,6 +1078,48 @@ export function drawBuildingShape(
     ]);
     ctx.stroke();
     ctx.setLineDash([]);
+  } else if (style === 'nomad') {
+    // Wayfarer structures are pitched, not poured: a staked ground sheet with
+    // a tented roof over it and guy lines at the corners.
+    const m = Math.min(hw, hh);
+    // Ground sheet, corners pulled in unevenly so it reads as fabric.
+    ctx.fillStyle = pal.dim;
+    poly(ctx, [
+      [-hw + m * 0.3, -hh],
+      [hw - m * 0.14, -hh + m * 0.1],
+      [hw, hh - m * 0.3],
+      [-hw + m * 0.16, hh],
+      [-hw, -hh + m * 0.34],
+    ]);
+    ctx.fill();
+    ctx.stroke();
+    // Tented roof: two panels meeting at a ridge line.
+    ctx.fillStyle = pal.body;
+    poly(ctx, [
+      [-hw * 0.74, 0],
+      [0, -hh * 0.78],
+      [hw * 0.74, 0],
+      [0, hh * 0.26],
+    ]);
+    ctx.fill();
+    ctx.stroke();
+    // Ridge pole
+    ctx.strokeStyle = pal.edge;
+    ctx.lineWidth = Math.max(1, m * 0.05);
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.74, 0);
+    ctx.lineTo(0, -hh * 0.78);
+    ctx.lineTo(hw * 0.74, 0);
+    ctx.stroke();
+    // Guy lines staked to the corners.
+    ctx.strokeStyle = pal.glow;
+    ctx.lineWidth = Math.max(1, m * 0.035);
+    for (const [gx, gy] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]] as [number, number][]) {
+      ctx.beginPath();
+      ctx.moveTo(0, -hh * 0.72);
+      ctx.lineTo(gx * hw, gy * hh);
+      ctx.stroke();
+    }
   } else {
     const c = Math.min(hw, hh) * 0.28;
     ctx.fillStyle = pal.dim;
@@ -746,13 +1147,17 @@ export function drawBuildingShape(
   ctx.fillStyle = pal.glow;
   const r = Math.min(hw, hh) * 0.36;
   switch (look) {
-    case 'hq':
-      ngon(ctx, r, crystal ? 6 : 4, crystal ? 0 : Math.PI / 4);
+    case 'hq': {
+      // Hex for crystal, square for industrial, a pitched triangle for nomad.
+      const sides = crystal ? 6 : style === 'nomad' ? 3 : 4;
+      const spin = crystal ? 0 : style === 'nomad' ? -Math.PI / 2 : Math.PI / 4;
+      ngon(ctx, r, sides, spin);
       ctx.fill();
       ctx.fillStyle = pal.edge;
-      ngon(ctx, r * 0.45, crystal ? 6 : 4, crystal ? 0 : Math.PI / 4);
+      ngon(ctx, r * 0.45, sides, spin);
       ctx.fill();
       break;
+    }
     case 'supply':
       ctx.fillRect(-r * 0.8, -r * 0.25, r * 1.6, r * 0.5);
       ctx.fillRect(-r * 0.25, -r * 0.8, r * 0.5, r * 1.6);

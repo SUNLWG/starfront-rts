@@ -6,7 +6,7 @@
     <title>Ashfall — Real-Time Strategy</title>
     <meta
       name="description"
-      content="Ashfall is an original browser real-time strategy game: two factions, fog of war, base building and a scripted AI opponent."
+      content="Ashfall is an original browser real-time strategy game: three factions, up to eight players, fog of war, base building and a scripted AI opponent."
     />
   </head>
   <body>
@@ -17,10 +17,8 @@
       <div class="menu-card">
         <div class="menu-row">
           <label for="faction">Your faction</label>
-          <select id="faction">
-            <option value="concord">Vanguard Concord — sturdy, cheap, industrial</option>
-            <option value="tessellate">Tessellate — fast, fragile, crystalline</option>
-          </select>
+          <!-- Options are populated from the FACTIONS table at boot. -->
+          <select id="faction"></select>
         </div>
         <div class="menu-row">
           <label for="maptype">Map</label>

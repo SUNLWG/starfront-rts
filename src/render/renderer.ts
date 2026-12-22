@@ -597,7 +597,7 @@ export class Renderer {
   ): void {
     const def = buildingDef(e.defId);
     const pal = paletteFor(e.owner);
-    const crystal = def.faction === 'tessellate';
+    const style = FACTIONS[def.faction].style;
     const w = def.tilesW * TILE - 3;
     const h = def.tilesH * TILE - 3;
 
@@ -618,11 +618,11 @@ export class Renderer {
       ctx.beginPath();
       ctx.rect(-w / 2, h / 2 - fill, w, fill);
       ctx.clip();
-      drawBuildingShape(ctx, lookForRole(def.role), w, h, pal, crystal, phase);
+      drawBuildingShape(ctx, lookForRole(def.role), w, h, pal, style, phase);
       ctx.restore();
     } else {
       if (def.attack) ctx.rotate(e.facing);
-      drawBuildingShape(ctx, lookForRole(def.role), w, h, pal, crystal, phase);
+      drawBuildingShape(ctx, lookForRole(def.role), w, h, pal, style, phase);
     }
     ctx.restore();
 
