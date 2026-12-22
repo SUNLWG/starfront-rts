@@ -54,89 +54,160 @@ export function buildTerrainCanvas(grid: Grid, seed: number): HTMLCanvasElement 
   if (!ctx) return canvas;
 
   const rng = new Rng(seed);
-  ctx.fillStyle = '#1b2029';
+  ctx.fillStyle = '#10141c';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Two octaves of smooth value noise. Per-tile random jitter reads as a
-  // checkerboard because neighbouring tiles are uncorrelated; interpolating
-  // from a coarse lattice gives broad patches that look like ground instead.
-  const broad = makeNoise(rng, Math.ceil(grid.w / 7) + 2, Math.ceil(grid.h / 7) + 2);
-  const fine = makeNoise(rng, Math.ceil(grid.w / 2) + 2, Math.ceil(grid.h / 2) + 2);
+  // Three octaves of value noise: broad geological patches + medium detail + fine grain.
+  const broad  = makeNoise(rng, Math.ceil(grid.w / 8) + 2, Math.ceil(grid.h / 8) + 2);
+  const medium = makeNoise(rng, Math.ceil(grid.w / 3) + 2, Math.ceil(grid.h / 3) + 2);
+  const fine   = makeNoise(rng, Math.ceil(grid.w / 1) + 2, Math.ceil(grid.h / 1) + 2);
 
   const isRock = (tx: number, ty: number) =>
     grid.inBounds(tx, ty) && grid.terrain[grid.idx(tx, ty)] === Terrain.Rock;
+  const isRough = (tx: number, ty: number) =>
+    grid.inBounds(tx, ty) && grid.terrain[grid.idx(tx, ty)] === Terrain.Rough;
 
+  // --- Base tile colours ---
   for (let ty = 0; ty < grid.h; ty++) {
     for (let tx = 0; tx < grid.w; tx++) {
       const kind = grid.terrain[grid.idx(tx, ty)];
       const x = tx * TILE;
       const y = ty * TILE;
-      const n = broad(tx / 7, ty / 7) * 0.7 + fine(tx / 2, ty / 2) * 0.3;
-      const lift = (n - 0.5) * 0.09;
+      const n = broad(tx / 8, ty / 8) * 0.55 + medium(tx / 3, ty / 3) * 0.3 + fine(tx, ty) * 0.15;
+      const lift = (n - 0.5) * 0.12;
 
       if (kind === Terrain.Rock) {
-        ctx.fillStyle = shade('#151a25', lift * 0.6);
-        ctx.fillRect(x, y, TILE, TILE);
+        ctx.fillStyle = shade('#101520', lift * 0.55);
       } else if (kind === Terrain.Rough) {
-        ctx.fillStyle = shade('#332e23', lift);
-        ctx.fillRect(x, y, TILE, TILE);
+        ctx.fillStyle = shade('#2c2719', lift * 1.1);
       } else {
-        ctx.fillStyle = shade('#232936', lift);
-        ctx.fillRect(x, y, TILE, TILE);
+        ctx.fillStyle = shade('#1f2535', lift);
+      }
+      ctx.fillRect(x, y, TILE + 0.5, TILE + 0.5);
+    }
+  }
+
+  // --- Rock internal cracks: subtle lighter veins ---
+  ctx.lineWidth = 0.8;
+  for (let ty = 1; ty < grid.h - 1; ty++) {
+    for (let tx = 1; tx < grid.w - 1; tx++) {
+      if (!isRock(tx, ty)) continue;
+      const x = tx * TILE;
+      const y = ty * TILE;
+      const n = fine(tx, ty);
+      if (n > 0.78) {
+        ctx.strokeStyle = `rgba(80,100,140,${(n - 0.78) * 0.9})`;
+        ctx.beginPath();
+        ctx.moveTo(x + rng.range(2, TILE - 2), y + rng.range(2, 5));
+        ctx.lineTo(x + rng.range(2, TILE - 2), y + rng.range(TILE - 5, TILE - 2));
+        ctx.stroke();
       }
     }
   }
 
-  // Cliff faces: only edges where rock meets open ground get drawn, so the
-  // rock reads as raised mass rather than flat dark tiles.
+  // --- Rough terrain pebbles and gravel ---
+  for (let ty = 0; ty < grid.h; ty++) {
+    for (let tx = 0; tx < grid.w; tx++) {
+      if (!isRough(tx, ty)) continue;
+      const x = tx * TILE;
+      const y = ty * TILE;
+      // Gravel dots
+      for (let i = 0; i < 5; i++) {
+        const gx = x + rng.range(1, TILE - 1);
+        const gy = y + rng.range(1, TILE - 1);
+        const gs = rng.range(0.8, 2.2);
+        ctx.fillStyle = rng.chance(0.5) ? 'rgba(100,88,60,0.7)' : 'rgba(70,62,40,0.5)';
+        ctx.fillRect(gx, gy, gs, gs);
+      }
+      // Occasional larger stone
+      if (rng.chance(0.18)) {
+        const sx = x + rng.range(3, TILE - 5);
+        const sy = y + rng.range(3, TILE - 5);
+        ctx.fillStyle = 'rgba(90,80,55,0.55)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, rng.range(1.5, 3), rng.range(1, 2), rng.range(0, Math.PI), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // --- Plain ground micro-details ---
+  for (let ty = 0; ty < grid.h; ty++) {
+    for (let tx = 0; tx < grid.w; tx++) {
+      const kind = grid.terrain[grid.idx(tx, ty)];
+      if (kind !== Terrain.Plain) continue;
+      const x = tx * TILE;
+      const y = ty * TILE;
+      if (rng.chance(0.06)) {
+        // Fine hairline crack or grout line
+        const a = rng.range(0, Math.PI);
+        const mx = x + rng.range(4, TILE - 4);
+        const my = y + rng.range(4, TILE - 4);
+        const len = rng.range(3, 7);
+        ctx.strokeStyle = 'rgba(130,155,195,0.1)';
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        ctx.moveTo(mx + Math.cos(a) * len, my + Math.sin(a) * len);
+        ctx.lineTo(mx - Math.cos(a) * len, my - Math.sin(a) * len);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // --- Cliff faces: edges where rock meets open ground ---
   for (let ty = 0; ty < grid.h; ty++) {
     for (let tx = 0; tx < grid.w; tx++) {
       if (!isRock(tx, ty)) continue;
       const x = tx * TILE;
       const y = ty * TILE;
 
+      // Top edge: bright highlight (top-lit)
       if (!isRock(tx, ty - 1)) {
-        ctx.fillStyle = 'rgba(132, 150, 180, 0.30)';
-        ctx.fillRect(x, y, TILE, 2.5);
+        ctx.fillStyle = 'rgba(155, 175, 215, 0.42)';
+        ctx.fillRect(x, y, TILE, 3);
       }
+      // Bottom edge: deep shadow + gradient spill
       if (!isRock(tx, ty + 1)) {
-        // Drop shadow spilling onto the ground below the cliff.
-        const g = ctx.createLinearGradient(0, y + TILE - 5, 0, y + TILE + 7);
-        g.addColorStop(0, 'rgba(0,0,0,0.55)');
+        const g = ctx.createLinearGradient(0, y + TILE - 4, 0, y + TILE + 10);
+        g.addColorStop(0, 'rgba(0,0,0,0.65)');
         g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = g;
-        ctx.fillRect(x, y + TILE - 5, TILE, 12);
+        ctx.fillRect(x - 1, y + TILE - 4, TILE + 2, 14);
+        // Thin bright line just below the cliff face
+        ctx.fillStyle = 'rgba(60,80,120,0.25)';
+        ctx.fillRect(x, y + TILE - 1, TILE, 1.5);
       }
+      // Left edge: soft ambient
       if (!isRock(tx - 1, ty)) {
-        ctx.fillStyle = 'rgba(120, 138, 168, 0.16)';
-        ctx.fillRect(x, y, 2, TILE);
+        ctx.fillStyle = 'rgba(140, 162, 200, 0.22)';
+        ctx.fillRect(x, y, 2.5, TILE);
       }
+      // Right edge: shadow
       if (!isRock(tx + 1, ty)) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
         ctx.fillRect(x + TILE - 2, y, 2, TILE);
+      }
+      // Corner caps where two open edges meet
+      if (!isRock(tx, ty - 1) && !isRock(tx - 1, ty)) {
+        ctx.fillStyle = 'rgba(170,195,230,0.3)';
+        ctx.fillRect(x, y, 3, 3);
       }
     }
   }
 
-  // Scattered detail, kept sparse so it reads as texture rather than noise.
-  for (let ty = 0; ty < grid.h; ty++) {
-    for (let tx = 0; tx < grid.w; tx++) {
-      const kind = grid.terrain[grid.idx(tx, ty)];
+  // --- Rough terrain border: dark outline between rough and plain ---
+  for (let ty = 1; ty < grid.h - 1; ty++) {
+    for (let tx = 1; tx < grid.w - 1; tx++) {
+      if (!isRough(tx, ty)) continue;
       const x = tx * TILE;
       const y = ty * TILE;
-      if (kind === Terrain.Rough) {
-        ctx.fillStyle = 'rgba(96, 84, 62, 0.55)';
-        for (let i = 0; i < 3; i++) {
-          ctx.fillRect(
-            x + rng.range(2, TILE - 5),
-            y + rng.range(2, TILE - 5),
-            rng.range(1.5, 3),
-            rng.range(1.5, 3),
-          );
-        }
-      } else if (kind === Terrain.Plain && rng.chance(0.05)) {
-        ctx.fillStyle = 'rgba(150, 170, 200, 0.07)';
-        ctx.fillRect(x + rng.range(3, 15), y + rng.range(3, 15), rng.range(3, 6), 2);
+      if (!isRough(tx, ty - 1) && !isRock(tx, ty - 1)) {
+        ctx.fillStyle = 'rgba(60,50,30,0.5)';
+        ctx.fillRect(x, y, TILE, 1.5);
+      }
+      if (!isRough(tx - 1, ty) && !isRock(tx - 1, ty)) {
+        ctx.fillStyle = 'rgba(60,50,30,0.5)';
+        ctx.fillRect(x, y, 1.5, TILE);
       }
     }
   }
@@ -277,46 +348,91 @@ export class Renderer {
       this.drawUnit(ctx, e, view, alpha);
     }
 
-    // --- projectiles ---
+    // --- projectiles (trail + glowing tip) ---
     for (const p of w.projectiles) {
       if (!p.alive) continue;
       const x = p.px + (p.x - p.px) * alpha;
       const y = p.py + (p.y - p.py) * alpha;
       if (fog[worldToTile(y) * gw + worldToTile(x)] !== FOG_VISIBLE) continue;
       ctx.save();
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = p.color;
-      ctx.lineWidth = p.size * 0.8;
       ctx.lineCap = 'round';
+
+      // Glow trail
+      ctx.globalAlpha = 0.35;
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.size * 2.8;
       ctx.beginPath();
       ctx.moveTo(p.px, p.py);
       ctx.lineTo(x, y);
       ctx.stroke();
-      ctx.fillStyle = p.color;
+
+      // Core trail
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = p.size * 0.55;
       ctx.beginPath();
-      ctx.arc(x, y, p.size, 0, Math.PI * 2);
+      ctx.moveTo(p.px, p.py);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+
+      // Bright tip
+      const tipGrad = ctx.createRadialGradient(x, y, 0, x, y, p.size * 2.2);
+      tipGrad.addColorStop(0, '#ffffff');
+      tipGrad.addColorStop(0.4, p.color);
+      tipGrad.addColorStop(1, 'transparent');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = tipGrad;
+      ctx.beginPath();
+      ctx.arc(x, y, p.size * 2.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    // --- effects ---
+    // --- effects (hits, splashes, collapse rings) ---
     for (const fx of w.effects) {
       const t = fx.age / fx.life;
       if (t >= 1) continue;
       if (fog[worldToTile(fx.y) * gw + worldToTile(fx.x)] === FOG_UNSEEN) continue;
       ctx.save();
-      ctx.globalAlpha = 1 - t;
-      ctx.strokeStyle = fx.color;
-      ctx.fillStyle = fx.color;
+
       if (fx.kind === 'hit' || fx.kind === 'spark') {
+        // Bright core flash + fading halo
+        const tEase = 1 - (1 - t) * (1 - t); // ease-out
+        ctx.globalAlpha = Math.pow(1 - tEase, 0.6);
+        // Core
+        const coreGrad = ctx.createRadialGradient(fx.x, fx.y, 0, fx.x, fx.y, fx.size * (0.5 + t * 0.8));
+        coreGrad.addColorStop(0, '#ffffffcc');
+        coreGrad.addColorStop(0.35, fx.color);
+        coreGrad.addColorStop(1, 'transparent');
+        ctx.fillStyle = coreGrad;
         ctx.beginPath();
-        ctx.arc(fx.x, fx.y, fx.size * (0.6 + t), 0, Math.PI * 2);
+        ctx.arc(fx.x, fx.y, fx.size * (0.5 + t * 0.8), 0, Math.PI * 2);
         ctx.fill();
       } else {
-        ctx.lineWidth = 2.5 * (1 - t) + 0.5;
+        // Expanding ring with glow
+        const r = fx.size * (0.3 + t * 1.6);
+        const lw = (3.5 - t * 2.5) * (1 - t) + 0.5;
+        ctx.globalAlpha = Math.pow(1 - t, 0.7);
+        // Outer glow ring
+        ctx.strokeStyle = fx.color + '55';
+        ctx.lineWidth = lw + 3;
         ctx.beginPath();
-        ctx.arc(fx.x, fx.y, fx.size * (0.4 + t * 1.4), 0, Math.PI * 2);
+        ctx.arc(fx.x, fx.y, r, 0, Math.PI * 2);
         ctx.stroke();
+        // Core ring
+        ctx.strokeStyle = fx.color;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        // Faint fill on large collapses
+        if (fx.size > 20 && t < 0.4) {
+          ctx.globalAlpha = (0.4 - t) * 0.4;
+          ctx.fillStyle = fx.color;
+          ctx.beginPath();
+          ctx.arc(fx.x, fx.y, r * 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
@@ -419,21 +535,33 @@ export class Renderer {
     const y = e.py + (e.y - e.py) * alpha;
 
     if (view.selection.has(e.id)) {
+      // Animated dashed selection ring — rotates at 1 rev/s.
+      const rot = (Date.now() / 1000) % (Math.PI * 2);
+      const r = def.radius + 4.5;
       ctx.save();
-      ctx.strokeStyle = '#9dffd8';
+      ctx.strokeStyle = '#a0ffdd';
       ctx.lineWidth = 1.8;
+      ctx.setLineDash([r * 0.55, r * 0.3]);
+      ctx.lineDashOffset = -rot * r;
       ctx.beginPath();
-      ctx.arc(x, y, def.radius + 4, 0, Math.PI * 2);
+      ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.setLineDash([]);
+      // Faint filled highlight under the ring.
+      ctx.globalAlpha = 0.07;
+      ctx.fillStyle = '#8ff5cc';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
     // Soft contact shadow lifts units off the terrain.
     ctx.save();
-    ctx.globalAlpha = 0.28;
+    ctx.globalAlpha = 0.32;
     ctx.fillStyle = '#000';
     ctx.beginPath();
-    ctx.ellipse(x, y + def.radius * 0.5, def.radius * 0.9, def.radius * 0.45, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + def.radius * 0.52, def.radius * 1.0, def.radius * 0.42, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -466,15 +594,44 @@ export class Renderer {
     frac: number,
     owner: number,
   ): void {
-    const h = 3.5;
+    const bh = 4.5;
     const f = Math.max(0, Math.min(1, frac));
+    const bx = x - width / 2;
     ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.65)';
-    ctx.fillRect(x - width / 2 - 1, y - 1, width + 2, h + 2);
-    // Green/amber/red by remaining health, tinted by ownership.
-    ctx.fillStyle = f > 0.6 ? '#57e08a' : f > 0.3 ? '#f2c14e' : '#ef5f52';
-    if (owner === 2 && f > 0.6) ctx.fillStyle = '#e8705f';
-    ctx.fillRect(x - width / 2, y, width * f, h);
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.beginPath();
+    ctx.roundRect(bx - 1.5, y - 1.5, width + 3, bh + 3, 2);
+    ctx.fill();
+    // Background track
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.roundRect(bx, y, width, bh, 1.5);
+    ctx.fill();
+    // Filled portion with gradient
+    if (f > 0) {
+      let lo: string, hi: string;
+      if (f > 0.6) {
+        lo = owner === 2 ? '#d94a3a' : '#28c46e';
+        hi = owner === 2 ? '#f06250' : '#6df5a2';
+      } else if (f > 0.3) {
+        lo = '#c8960a'; hi = '#f5d44a';
+      } else {
+        lo = '#b82020'; hi = '#f06060';
+      }
+      const grad = ctx.createLinearGradient(bx, y, bx + width * f, y + bh);
+      grad.addColorStop(0, lo);
+      grad.addColorStop(1, hi);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(bx, y, width * f, bh, f >= 1 ? 1.5 : [1.5, 0.5, 0.5, 1.5]);
+      ctx.fill();
+      // Shine highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.beginPath();
+      ctx.roundRect(bx + 1, y + 0.5, (width * f - 2) * 0.9, bh * 0.42, 1);
+      ctx.fill();
+    }
     ctx.restore();
   }
 

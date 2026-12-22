@@ -5,6 +5,7 @@ import { AiController } from './sim/ai';
 import type { AiDifficulty } from './sim/ai';
 import { buildingDef, unitDef } from './sim/defs';
 import { createMatch } from './sim/mapgen';
+import type { MapType } from './sim/mapgen';
 import type { FactionId } from './sim/types';
 import { EKind, TICK_RATE } from './sim/types';
 import type { Entity, PlayerId } from './sim/types';
@@ -86,11 +87,11 @@ class Game {
   private menuOpen = false;
   /** Space-pause, kept separate so closing the menu doesn't unpause it. */
   private manualPause = false;
-  readonly settings: { seed: number; faction: FactionId; diff: AiDifficulty };
+  readonly settings: { seed: number; faction: FactionId; diff: AiDifficulty; mapType: MapType };
 
-  constructor(seed: number, playerFaction: FactionId, enemyFaction: FactionId, diff: AiDifficulty) {
-    this.settings = { seed, faction: playerFaction, diff };
-    this.world = createMatch({ seed, playerFaction, enemyFaction });
+  constructor(seed: number, playerFaction: FactionId, enemyFaction: FactionId, diff: AiDifficulty, mapType: MapType = 'ashfall') {
+    this.settings = { seed, faction: playerFaction, diff, mapType };
+    this.world = createMatch({ seed, playerFaction, enemyFaction, mapType });
     this.ais = [new AiController(2, diff)];
 
     this.canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -760,7 +761,7 @@ class Game {
 
   private onRestart(): void {
     this.destroy();
-    startGame(this.settings.faction, this.settings.diff);
+    startGame(this.settings.faction, this.settings.diff, this.settings.mapType);
   }
 
   private onQuit(): void {
@@ -816,13 +817,13 @@ class Game {
 /** The live match, so Restart can tear the old one down cleanly. */
 let current: Game | null = null;
 
-function startGame(playerFaction: FactionId, diff: AiDifficulty): void {
+function startGame(playerFaction: FactionId, diff: AiDifficulty, mapType: MapType = 'ashfall'): void {
   const enemyFaction: FactionId = playerFaction === 'concord' ? 'tessellate' : 'concord';
   const seed = (Math.random() * 0xffffffff) >>> 0;
   document.getElementById('menu')?.classList.add('hidden');
   document.getElementById('app')?.classList.remove('hidden');
   current?.destroy();
-  current = new Game(seed, playerFaction, enemyFaction, diff);
+  current = new Game(seed, playerFaction, enemyFaction, diff, mapType);
 }
 
 function boot(): void {
@@ -831,8 +832,13 @@ function boot(): void {
   const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;
   if (!startBtn || !factionSel || !diffSel) return;
 
+  const mapSel = document.getElementById('maptype') as HTMLSelectElement | null;
   startBtn.addEventListener('click', () => {
-    startGame(factionSel.value as FactionId, diffSel.value as AiDifficulty);
+    startGame(
+      factionSel.value as FactionId,
+      diffSel.value as AiDifficulty,
+      (mapSel?.value ?? 'ashfall') as MapType,
+    );
   });
 
   bootMultiplayer();
