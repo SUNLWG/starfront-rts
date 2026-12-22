@@ -3,7 +3,9 @@ import { Rng } from '../engine/math';
 import { FACTIONS, STARTING_WORKERS, buildingDef } from './defs';
 import type { FactionId, PlayerId } from './types';
 import { World } from './world';
+import type { PlayerSetup } from './world';
 
+/** Default size, used for a two-player match. Larger counts scale up. */
 export const MAP_W = 84;
 export const MAP_H = 84;
 
@@ -11,9 +13,40 @@ export type MapType = 'ashfall' | 'canyon' | 'archipelago' | 'fortress';
 
 export interface MatchSetup {
   seed: number;
-  playerFaction: FactionId;
-  enemyFaction: FactionId;
+  players: PlayerSetup[];
   mapType?: MapType;
+}
+
+/**
+ * Map side length in tiles for a given player count. Every player needs room
+ * for a base, a natural expansion and a march toward the middle, so the side
+ * grows with the ring circumference rather than the area.
+ */
+export function mapSizeFor(playerCount: number): number {
+  if (playerCount <= 2) return 84;
+  if (playerCount <= 4) return 108;
+  if (playerCount <= 6) return 128;
+  return 146;
+}
+
+/** All N rotations of a point about the map centre. */
+type SymFn = (tx: number, ty: number) => Array<[number, number]>;
+
+function makeSym(n: number, c: number): SymFn {
+  // Fewer than 3 players still reads best as a straight point reflection.
+  const folds = Math.max(2, n);
+  return (tx, ty) => {
+    const dx = tx - c;
+    const dy = ty - c;
+    const out: Array<[number, number]> = [];
+    for (let k = 0; k < folds; k++) {
+      const a = (k / folds) * Math.PI * 2;
+      const cos = Math.cos(a);
+      const sin = Math.sin(a);
+      out.push([Math.round(c + dx * cos - dy * sin), Math.round(c + dx * sin + dy * cos)]);
+    }
+    return out;
+  };
 }
 
 interface BaseSite {
@@ -22,289 +55,282 @@ interface BaseSite {
 }
 
 /**
- * Builds a point-symmetric two-player map. Whatever is placed for player 1 is
- * mirrored through the centre for player 2.
+ * Start positions evenly spaced on a ring, first slot at the top. The HQ is
+ * 4x4, so the returned tile is offset to centre the footprint on the ring.
+ */
+export function baseSites(n: number, size: number): BaseSite[] {
+  const c = size / 2;
+  const r = size * 0.355;
+  const out: BaseSite[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+    out.push({
+      tx: Math.round(c + Math.cos(a) * r) - 2,
+      ty: Math.round(c + Math.sin(a) * r) - 2,
+    });
+  }
+  return out;
+}
+
+/**
+ * Builds a radially symmetric map for 2–8 players. Every start position is a
+ * rotation of every other, so no slot has a terrain advantage.
  */
 export function createMatch(setup: MatchSetup): World {
+  const players = [...setup.players].sort((a, b) => a.id - b.id);
+  const n = players.length;
+  const size = mapSizeFor(n);
   const rng = new Rng(setup.seed);
-  const grid = new Grid(MAP_W, MAP_H);
+  const grid = new Grid(size, size);
   const mapType = setup.mapType ?? 'ashfall';
-
-  const mirror = (tx: number, ty: number): BaseSite => ({
-    tx: MAP_W - 1 - tx,
-    ty: MAP_H - 1 - ty,
-  });
+  const sym = makeSym(n, size / 2);
+  const sites = baseSites(n, size);
 
   switch (mapType) {
-    case 'canyon':    carveCanyon(grid, rng, mirror);    break;
-    case 'archipelago': carveArchipelago(grid, rng, mirror); break;
-    case 'fortress':  carveFortress(grid, rng, mirror);  break;
-    default:          carveAshfall(grid, rng, mirror);   break;
+    case 'canyon':      carveCanyon(grid, rng, sym, n, size);      break;
+    case 'archipelago': carveArchipelago(grid, rng, sym, n, size); break;
+    case 'fortress':    carveFortress(grid, rng, sym, n, size);    break;
+    default:            carveAshfall(grid, rng, sym, n, size);     break;
   }
 
-  const base1: BaseSite = { tx: 10, ty: 10 };
-  const base2 = mirror(base1.tx + 3, base1.ty + 3);
-
-  clearArea(grid, base1.tx - 4, base1.ty - 4, 16, 16);
-  clearArea(grid, base2.tx - 11, base2.ty - 11, 16, 16);
+  // Every start position gets a guaranteed clear build area.
+  for (const s of sites) clearArea(grid, s.tx - 7, s.ty - 7, 18, 18);
+  borderWalls(grid, size);
 
   const world = new World({
     grid,
     seed: setup.seed ^ 0x5bf03635,
-    factions: { 1: setup.playerFaction, 2: setup.enemyFaction },
-    aiPlayers: [2],
+    players,
   });
 
-  placeBase(world, 1, setup.playerFaction, base1.tx, base1.ty);
-  placeBase(world, 2, setup.enemyFaction, base2.tx - 3, base2.ty - 3);
-
-  // Contested expansion fields — layout varies by map type.
-  if (mapType === 'canyon') {
-    placeExpansion(world, grid, rng, mirror, 42, 10);
-    placeExpansion(world, grid, rng, mirror, 10, 42);
-    placeExpansion(world, grid, rng, mirror, 42, 42);
-  } else if (mapType === 'archipelago') {
-    placeExpansion(world, grid, rng, mirror, 42, 15);
-    placeExpansion(world, grid, rng, mirror, 15, 42);
-  } else if (mapType === 'fortress') {
-    placeExpansion(world, grid, rng, mirror, 40, 10);
-    placeExpansion(world, grid, rng, mirror, 40, 30);
-  } else {
-    // Ashfall — along the centre diagonal.
-    placeExpansion(world, grid, rng, mirror, 40, 14);
-    placeExpansion(world, grid, rng, mirror, 14, 46);
+  for (let i = 0; i < n; i++) {
+    placeBase(world, players[i].id, players[i].faction, sites[i].tx, sites[i].ty);
   }
+
+  placeExpansions(world, grid, rng, n, size);
 
   world.recomputeSupply();
   return world;
 }
 
+/**
+ * Two contested rings plus a centre cluster. The outer ring sits between
+ * adjacent start positions (each one a natural for two neighbours to fight
+ * over); the inner ring and the centre are open to everyone.
+ */
+function placeExpansions(
+  world: World,
+  grid: Grid,
+  rng: Rng,
+  n: number,
+  size: number,
+): void {
+  const c = size / 2;
+
+  // Outer ring — halfway between each adjacent pair of starts.
+  for (let i = 0; i < n; i++) {
+    const a = ((i + 0.5) / n) * Math.PI * 2 - Math.PI / 2;
+    const tx = Math.round(c + Math.cos(a) * size * 0.34);
+    const ty = Math.round(c + Math.sin(a) * size * 0.34);
+    clearArea(grid, tx - 4, ty - 4, 9, 9);
+    scatterField(world, grid, rng, tx, ty, 4, 1);
+  }
+
+  // Inner ring — one per start, pulled toward the middle.
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+    const tx = Math.round(c + Math.cos(a) * size * 0.17);
+    const ty = Math.round(c + Math.sin(a) * size * 0.17);
+    clearArea(grid, tx - 3, ty - 3, 7, 7);
+    scatterField(world, grid, rng, tx, ty, 3, 1);
+  }
+
+  // Centre — the richest and most exposed ground on the map.
+  clearArea(grid, Math.round(c) - 5, Math.round(c) - 5, 11, 11);
+  scatterField(world, grid, rng, Math.round(c), Math.round(c), 5, 3);
+}
+
 // ---------------------------------------------------------------------------
-// Map generators
+// Map generators — each paints one wedge, replicated by the symmetry function
 // ---------------------------------------------------------------------------
 
 /**
- * Ashfall — scattered rock blobs, rough diagonal ridge, three chokepoint walls.
- * Classic open map with moderate terrain interruption.
+ * Ashfall — scattered rock blobs and a ring of chokepoint walls between the
+ * start positions. Classic open map with moderate terrain interruption.
  */
-function carveAshfall(
-  grid: Grid,
-  rng: Rng,
-  mirror: (tx: number, ty: number) => BaseSite,
-): void {
-  for (let i = 0; i < 26; i++) {
-    const cx = rng.int(4, MAP_W - 5);
-    const cy = rng.int(4, MAP_H - 5);
+function carveAshfall(grid: Grid, rng: Rng, sym: SymFn, n: number, size: number): void {
+  const c = size / 2;
+
+  for (let i = 0; i < Math.round(size * 0.3); i++) {
+    const cx = rng.int(4, size - 5);
+    const cy = rng.int(4, size - 5);
     const rad = rng.int(2, 5);
     const kind = rng.chance(0.55) ? Terrain.Rock : Terrain.Rough;
-    paintBlob(grid, rng, cx, cy, rad, kind);
-    const m = mirror(cx, cy);
-    paintBlob(grid, rng, m.tx, m.ty, rad, kind);
+    paintBlobSym(grid, rng, sym, cx, cy, rad, kind);
   }
 
-  for (let i = 0; i < 18; i++) {
-    const t = i / 17;
-    const x = Math.round(8 + t * (MAP_W - 16));
-    const y = Math.round(MAP_H - 8 - t * (MAP_H - 16) + Math.sin(t * 6) * 5);
-    paintBlob(grid, rng, x, y, rng.int(2, 4), Terrain.Rough);
-  }
-
-  const walls: Array<[number, number, number, number]> = [
-    [30, 30, 1, 0],
-    [52, 20, 0, 1],
-    [20, 52, 0, 1],
-  ];
-  for (const [wx, wy, dx, dy] of walls) {
-    for (let i = -7; i <= 7; i++) {
-      if (Math.abs(i) <= 2) continue;
-      const x = wx + dx * i;
-      const y = wy + dy * i;
-      if (grid.inBounds(x, y)) grid.terrain[grid.idx(x, y)] = Terrain.Rock;
-      const m = mirror(x, y);
-      if (grid.inBounds(m.tx, m.ty)) grid.terrain[grid.idx(m.tx, m.ty)] = Terrain.Rock;
+  // A short wall on each spoke between neighbours, leaving a gap at each end.
+  for (let i = 0; i < n; i++) {
+    const a = ((i + 0.5) / n) * Math.PI * 2 - Math.PI / 2;
+    for (let d = Math.round(size * 0.14); d < Math.round(size * 0.3); d++) {
+      const x = Math.round(c + Math.cos(a) * d);
+      const y = Math.round(c + Math.sin(a) * d);
+      paintBlob(grid, rng, x, y, 1, Terrain.Rock);
     }
   }
 
-  borderWalls(grid);
-  carveCorridor(grid, 12, 12, MAP_W - 13, MAP_H - 13);
+  // Keep a ring road open so armies can always path around the middle.
+  carveRing(grid, size, size * 0.24, 2, Terrain.Rough);
 }
 
 /**
- * Canyon — a wide rocky gorge runs top-to-bottom across the middle.
- * Two chokepoint gaps in the canyon walls define the battle lanes.
- * Each base sits in a broad valley; several natural ramps lead to the ridge.
+ * Canyon — thick rock spokes radiate from the centre, separating each start
+ * from its neighbours. A ramp through each spoke defines the battle lanes,
+ * and the hub in the middle is open ground.
  */
-function carveCanyon(
-  grid: Grid,
-  rng: Rng,
-  mirror: (tx: number, ty: number) => BaseSite,
-): void {
-  // Fill the central column with rock (canyon walls), 10 tiles wide.
-  const CANYON_L = MAP_W / 2 - 5;
-  const CANYON_R = MAP_W / 2 + 5;
-  for (let y = 2; y < MAP_H - 2; y++) {
-    for (let x = CANYON_L; x <= CANYON_R; x++) {
-      grid.terrain[grid.idx(x, y)] = Terrain.Rock;
+function carveCanyon(grid: Grid, rng: Rng, sym: SymFn, n: number, size: number): void {
+  const c = size / 2;
+  const outer = size * 0.46;
+
+  for (let i = 0; i < n; i++) {
+    const a = ((i + 0.5) / n) * Math.PI * 2 - Math.PI / 2;
+    // Walk the spoke outward, laying a thick wall.
+    for (let d = Math.round(size * 0.1); d < outer; d++) {
+      const x = Math.round(c + Math.cos(a) * d);
+      const y = Math.round(c + Math.sin(a) * d);
+      paintBlob(grid, rng, x, y, 3, Terrain.Rock);
+    }
+    // Ramp through the spoke, roughly two thirds of the way out.
+    const gd = size * 0.3;
+    const gx = Math.round(c + Math.cos(a) * gd);
+    const gy = Math.round(c + Math.sin(a) * gd);
+    carveGap(grid, gx, gy, 4, size);
+  }
+
+  // Rough lining so the walls read as a gorge rather than a stripe.
+  for (let i = 0; i < Math.round(size * 0.18); i++) {
+    const cx = rng.int(4, size - 4);
+    const cy = rng.int(4, size - 4);
+    if (grid.terrain[grid.idx(cx, cy)] === Terrain.Plain) {
+      paintBlobSym(grid, rng, sym, cx, cy, rng.int(1, 3), Terrain.Rough);
     }
   }
 
-  // Carve two chokepoints (ramps through the canyon).
-  const gaps = [22, 60];
-  for (const gy of gaps) {
-    for (let y = gy - 3; y <= gy + 3; y++) {
-      for (let x = CANYON_L; x <= CANYON_R; x++) {
-        grid.terrain[grid.idx(x, y)] = Terrain.Rough;
-      }
-    }
-  }
-
-  // Rough terrain lining the canyon interior for natural chokepoint look.
-  for (let y = 2; y < MAP_H - 2; y++) {
-    for (const x of [CANYON_L - 1, CANYON_L - 2, CANYON_R + 1, CANYON_R + 2]) {
-      if (grid.inBounds(x, y)) {
-        grid.terrain[grid.idx(x, y)] = Terrain.Rough;
-      }
-    }
-  }
-
-  // Random terrain blobs on each side.
-  for (let i = 0; i < 20; i++) {
-    const side = i % 2 === 0;
-    const cx = side ? rng.int(4, CANYON_L - 4) : rng.int(CANYON_R + 4, MAP_W - 4);
-    const cy = rng.int(4, MAP_H - 4);
-    const rad = rng.int(2, 4);
-    const kind = rng.chance(0.4) ? Terrain.Rock : Terrain.Rough;
-    paintBlob(grid, rng, cx, cy, rad, kind);
-    const m = mirror(cx, cy);
-    if (grid.inBounds(m.tx, m.ty)) paintBlob(grid, rng, m.tx, m.ty, rad, kind);
-  }
-
-  borderWalls(grid);
+  // Open hub in the middle.
+  carveGap(grid, Math.round(c), Math.round(c), Math.round(size * 0.1), size);
 }
 
 /**
- * Archipelago — the two bases occupy rocky islands; three narrow land bridges
- * cross a sea of rough terrain. Control the bridges, control the map.
+ * Archipelago — each start sits on an island in a sea of rough ground.
+ * Narrow land bridges run inward to a shared central island.
  */
-function carveArchipelago(
-  grid: Grid,
-  rng: Rng,
-  mirror: (tx: number, ty: number) => BaseSite,
-): void {
-  // Flood the whole map with rough terrain ("sea"), then carve islands.
-  for (let y = 1; y < MAP_H - 1; y++) {
-    for (let x = 1; x < MAP_W - 1; x++) {
+function carveArchipelago(grid: Grid, rng: Rng, sym: SymFn, n: number, size: number): void {
+  const c = size / 2;
+
+  // Flood everything with rough "sea".
+  for (let y = 1; y < size - 1; y++) {
+    for (let x = 1; x < size - 1; x++) {
       grid.terrain[grid.idx(x, y)] = Terrain.Rough;
     }
   }
 
-  // Player 1 island: top-left quadrant, irregular shape.
-  const island1Tiles: Array<[number, number]> = [];
-  const islandCX = 18;
-  const islandCY = 18;
-  for (let y = 2; y < 32; y++) {
-    for (let x = 2; x < 32; x++) {
-      const d = Math.hypot(x - islandCX, y - islandCY);
-      const jitter = (Math.sin(x * 1.7 + y * 2.3) + 1) * 2.5;
-      if (d < 14 + jitter) {
-        grid.terrain[grid.idx(x, y)] = Terrain.Plain;
-        island1Tiles.push([x, y]);
+  const sites = baseSites(n, size);
+  const islandR = Math.max(11, size * 0.14);
+
+  // One island per start.
+  for (const s of sites) {
+    const icx = s.tx + 2;
+    const icy = s.ty + 2;
+    for (let y = Math.floor(icy - islandR - 3); y <= Math.ceil(icy + islandR + 3); y++) {
+      for (let x = Math.floor(icx - islandR - 3); x <= Math.ceil(icx + islandR + 3); x++) {
+        if (!grid.inBounds(x, y)) continue;
+        const d = Math.hypot(x - icx, y - icy);
+        const jitter = (Math.sin(x * 1.7 + y * 2.3) + 1) * 2.2;
+        if (d < islandR + jitter) grid.terrain[grid.idx(x, y)] = Terrain.Plain;
       }
     }
   }
 
-  // Mirror to create player 2 island.
-  for (const [x, y] of island1Tiles) {
-    const m = mirror(x, y);
-    if (grid.inBounds(m.tx, m.ty)) grid.terrain[grid.idx(m.tx, m.ty)] = Terrain.Plain;
-  }
-
-  // Three land bridges (narrow corridors through the rough).
-  const bridges: Array<[number, number, number, number]> = [
-    [29, 29, MAP_W - 30, MAP_H - 30], // diagonal centre
-    [42, 10, 42, MAP_H - 11],          // vertical near right
-    [10, 42, MAP_W - 11, 42],          // horizontal near bottom
-  ];
-  for (const [ax, ay, bx, by] of bridges) {
-    carveWideCorridor(grid, ax, ay, bx, by, 3);
-  }
-
-  // Rocky outcrops within the rough for variety.
-  for (let i = 0; i < 12; i++) {
-    const cx = rng.int(5, MAP_W - 5);
-    const cy = rng.int(5, MAP_H - 5);
-    if (grid.terrain[grid.idx(cx, cy)] === Terrain.Rough) {
-      paintBlob(grid, rng, cx, cy, rng.int(1, 3), Terrain.Rock);
+  // Central island.
+  for (let y = 1; y < size - 1; y++) {
+    for (let x = 1; x < size - 1; x++) {
+      const d = Math.hypot(x - c, y - c);
+      if (d < size * 0.12) grid.terrain[grid.idx(x, y)] = Terrain.Plain;
     }
   }
 
-  borderWalls(grid);
+  // Land bridges: each start inward to the centre, plus neighbour links.
+  for (const s of sites) {
+    carveWideCorridor(grid, s.tx + 2, s.ty + 2, Math.round(c), Math.round(c), 2, size);
+  }
+  for (let i = 0; i < n; i++) {
+    const a = sites[i];
+    const b = sites[(i + 1) % n];
+    if (n > 2) carveWideCorridor(grid, a.tx + 2, a.ty + 2, b.tx + 2, b.ty + 2, 2, size);
+  }
+
+  // Rocky outcrops in the sea for cover and pathing interest.
+  for (let i = 0; i < Math.round(size * 0.16); i++) {
+    const cx = rng.int(5, size - 5);
+    const cy = rng.int(5, size - 5);
+    if (grid.terrain[grid.idx(cx, cy)] === Terrain.Rough) {
+      paintBlobSym(grid, rng, sym, cx, cy, rng.int(1, 3), Terrain.Rock);
+    }
+  }
 }
 
 /**
- * Fortress — each base is enclosed by a thick rock ring with one main
- * entrance and one back exit. Very defensible; walls create a mid-map neutral
- * zone rich in resources.
+ * Fortress — every start is walled in by a thick rock ring with a main gate
+ * facing the centre and a back door behind. Very defensible; the middle is a
+ * rich, open killing field.
  */
-function carveFortress(
-  grid: Grid,
-  rng: Rng,
-  mirror: (tx: number, ty: number) => BaseSite,
-): void {
-  // Player 1 fortress ring: centred around (22, 22), outer radius 18, wall 3 tiles thick.
-  const fCX = 22;
-  const fCY = 22;
-  for (let y = 1; y < MAP_H - 1; y++) {
-    for (let x = 1; x < MAP_W - 1; x++) {
-      const d = Math.hypot(x - fCX, y - fCY);
-      if (d >= 14 && d <= 18) {
-        grid.terrain[grid.idx(x, y)] = Terrain.Rock;
-        // Mirror
-        const m = mirror(x, y);
-        if (grid.inBounds(m.tx, m.ty)) grid.terrain[grid.idx(m.tx, m.ty)] = Terrain.Rock;
+function carveFortress(grid: Grid, rng: Rng, sym: SymFn, n: number, size: number): void {
+  const c = size / 2;
+  const sites = baseSites(n, size);
+  const ringR = Math.max(13, size * 0.155);
+
+  for (const s of sites) {
+    const fcx = s.tx + 2;
+    const fcy = s.ty + 2;
+    for (let y = Math.floor(fcy - ringR - 5); y <= Math.ceil(fcy + ringR + 5); y++) {
+      for (let x = Math.floor(fcx - ringR - 5); x <= Math.ceil(fcx + ringR + 5); x++) {
+        if (!grid.inBounds(x, y)) continue;
+        if (x === 0 || y === 0 || x === size - 1 || y === size - 1) continue;
+        const d = Math.hypot(x - fcx, y - fcy);
+        if (d >= ringR && d <= ringR + 3) grid.terrain[grid.idx(x, y)] = Terrain.Rock;
       }
     }
+
+    // Main gate faces the map centre.
+    const toC = Math.atan2(c - fcy, c - fcx);
+    carveGap(
+      grid,
+      Math.round(fcx + Math.cos(toC) * (ringR + 1)),
+      Math.round(fcy + Math.sin(toC) * (ringR + 1)),
+      4,
+      size,
+    );
+    // Back door faces outward.
+    carveGap(
+      grid,
+      Math.round(fcx - Math.cos(toC) * (ringR + 1)),
+      Math.round(fcy - Math.sin(toC) * (ringR + 1)),
+      3,
+      size,
+    );
   }
 
-  // Main entrance: gap at the south-east face (toward centre of map).
-  carveGap(grid, fCX + 11, fCY + 11, 4);
-  const m1 = mirror(fCX + 11, fCY + 11);
-  carveGap(grid, m1.tx - 4, m1.ty - 4, 4);
-
-  // Secondary exit: gap at the north face.
-  carveGap(grid, fCX - 1, fCY - 15, 3);
-  const m2 = mirror(fCX - 1, fCY - 15);
-  carveGap(grid, m2.tx, m2.ty + 1, 3);
-
-  // Mid-map neutral rough terrain with extra resources (placed in createMatch).
-  for (let i = 0; i < 15; i++) {
-    const cx = rng.int(28, MAP_W - 28);
-    const cy = rng.int(28, MAP_H - 28);
-    paintBlob(grid, rng, cx, cy, rng.int(2, 4), Terrain.Rough);
+  // Broken rough ground across the contested middle.
+  for (let i = 0; i < Math.round(size * 0.2); i++) {
+    const cx = rng.int(Math.round(size * 0.3), Math.round(size * 0.7));
+    const cy = rng.int(Math.round(size * 0.3), Math.round(size * 0.7));
+    paintBlobSym(grid, rng, sym, cx, cy, rng.int(2, 4), Terrain.Rough);
   }
-
-  borderWalls(grid);
-  carveCorridor(grid, 12, 12, MAP_W - 13, MAP_H - 13);
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function placeExpansion(
-  world: World,
-  grid: Grid,
-  rng: Rng,
-  mirror: (tx: number, ty: number) => BaseSite,
-  tx: number,
-  ty: number,
-): void {
-  const m = mirror(tx, ty);
-  clearArea(grid, tx - 3, ty - 3, 9, 9);
-  clearArea(grid, m.tx - 5, m.ty - 5, 9, 9);
-  scatterField(world, grid, rng, tx, ty, 4, 1);
-  scatterField(world, grid, rng, m.tx, m.ty, 4, 1);
-}
 
 function placeBase(
   world: World,
@@ -321,21 +347,21 @@ function placeBase(
   player.startX = hq.x;
   player.startY = hq.y;
 
-  const fieldOffsets: Array<[number, number]> = [
-    [-4, 0], [-4, 2], [-3, -3], [0, -4],
-    [2, -4], [6, 1], [6, 3], [1, 6],
-  ];
-  for (const [dx, dy] of fieldOffsets) {
-    const fx = tx + dx;
-    const fy = ty + dy;
+  // Resources ring the HQ so no start position is better oriented than another.
+  const cx = tx + 2;
+  const cy = ty + 2;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.22;
+    const fx = Math.round(cx + Math.cos(a) * 5.5);
+    const fy = Math.round(cy + Math.sin(a) * 5.5);
     if (world.grid.openTerrain(fx, fy) && !world.grid.blocked[world.grid.idx(fx, fy)]) {
       world.spawnResource('scrap', fx, fy);
     }
   }
-  const ventSpots: Array<[number, number]> = [[6, 6], [-4, 6]];
-  for (const [dx, dy] of ventSpots) {
-    const fx = tx + dx;
-    const fy = ty + dy;
+  for (let i = 0; i < 2; i++) {
+    const a = (i / 2) * Math.PI * 2 + 0.9;
+    const fx = Math.round(cx + Math.cos(a) * 7.5);
+    const fy = Math.round(cy + Math.sin(a) * 7.5);
     if (world.grid.openTerrain(fx, fy) && !world.grid.blocked[world.grid.idx(fx, fy)]) {
       world.spawnResource('lumen', fx, fy);
     }
@@ -400,6 +426,7 @@ function scatterField(
 }
 
 function occupied(world: World, tx: number, ty: number): boolean {
+  if (!world.grid.inBounds(tx, ty)) return true;
   if (world.grid.blocked[world.grid.idx(tx, ty)] === 1) return true;
   for (const e of world.entities) {
     if (e.alive && e.kind === 2 && e.tileX === tx && e.tileY === ty) return true;
@@ -416,14 +443,14 @@ function clearArea(grid: Grid, tx: number, ty: number, w: number, h: number): vo
   }
 }
 
-function borderWalls(grid: Grid): void {
-  for (let x = 0; x < MAP_W; x++) {
+function borderWalls(grid: Grid, size: number): void {
+  for (let x = 0; x < size; x++) {
     grid.terrain[grid.idx(x, 0)] = Terrain.Rock;
-    grid.terrain[grid.idx(x, MAP_H - 1)] = Terrain.Rock;
+    grid.terrain[grid.idx(x, size - 1)] = Terrain.Rock;
   }
-  for (let y = 0; y < MAP_H; y++) {
+  for (let y = 0; y < size; y++) {
     grid.terrain[grid.idx(0, y)] = Terrain.Rock;
-    grid.terrain[grid.idx(MAP_W - 1, y)] = Terrain.Rock;
+    grid.terrain[grid.idx(size - 1, y)] = Terrain.Rock;
   }
 }
 
@@ -446,26 +473,44 @@ function paintBlob(
   }
 }
 
-function carveCorridor(grid: Grid, ax: number, ay: number, bx: number, by: number): void {
-  let x = ax;
-  let y = ay;
-  let guard = 0;
-  while ((x !== bx || y !== by) && guard++ < 4000) {
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
+/** Paints the same blob at every rotational copy of the point. */
+function paintBlobSym(
+  grid: Grid,
+  rng: Rng,
+  sym: SymFn,
+  cx: number,
+  cy: number,
+  rad: number,
+  kind: Terrain,
+): void {
+  for (const [x, y] of sym(cx, cy)) paintBlob(grid, rng, x, y, rad, kind);
+}
+
+/** An annulus of walkable ground, so armies can always circle the middle. */
+function carveRing(
+  grid: Grid,
+  size: number,
+  radius: number,
+  halfW: number,
+  kind: Terrain,
+): void {
+  const c = size / 2;
+  const steps = Math.max(64, Math.round(radius * 8));
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    const x = Math.round(c + Math.cos(a) * radius);
+    const y = Math.round(c + Math.sin(a) * radius);
+    for (let dy = -halfW; dy <= halfW; dy++) {
+      for (let dx = -halfW; dx <= halfW; dx++) {
         const nx = x + dx;
         const ny = y + dy;
         if (!grid.inBounds(nx, ny)) continue;
-        if (nx === 0 || ny === 0 || nx === MAP_W - 1 || ny === MAP_H - 1) continue;
+        if (nx === 0 || ny === 0 || nx === size - 1 || ny === size - 1) continue;
         if (grid.terrain[grid.idx(nx, ny)] === Terrain.Rock) {
-          grid.terrain[grid.idx(nx, ny)] = Terrain.Rough;
+          grid.terrain[grid.idx(nx, ny)] = kind;
         }
       }
     }
-    if (x < bx) x++;
-    else if (x > bx) x--;
-    if (y < by) y++;
-    else if (y > by) y--;
   }
 }
 
@@ -476,17 +521,18 @@ function carveWideCorridor(
   bx: number,
   by: number,
   halfW: number,
+  size: number,
 ): void {
   let x = ax;
   let y = ay;
   let guard = 0;
-  while ((x !== bx || y !== by) && guard++ < 4000) {
+  while ((x !== bx || y !== by) && guard++ < 6000) {
     for (let dy = -halfW; dy <= halfW; dy++) {
       for (let dx = -halfW; dx <= halfW; dx++) {
         const nx = x + dx;
         const ny = y + dy;
         if (!grid.inBounds(nx, ny)) continue;
-        if (nx === 0 || ny === 0 || nx === MAP_W - 1 || ny === MAP_H - 1) continue;
+        if (nx === 0 || ny === 0 || nx === size - 1 || ny === size - 1) continue;
         grid.terrain[grid.idx(nx, ny)] = Terrain.Plain;
       }
     }
@@ -497,11 +543,11 @@ function carveWideCorridor(
   }
 }
 
-function carveGap(grid: Grid, cx: number, cy: number, r: number): void {
+function carveGap(grid: Grid, cx: number, cy: number, r: number, size: number): void {
   for (let y = cy - r; y <= cy + r; y++) {
     for (let x = cx - r; x <= cx + r; x++) {
       if (!grid.inBounds(x, y)) continue;
-      if (x === 0 || y === 0 || x === MAP_W - 1 || y === MAP_H - 1) continue;
+      if (x === 0 || y === 0 || x === size - 1 || y === size - 1) continue;
       grid.terrain[grid.idx(x, y)] = Terrain.Plain;
     }
   }

@@ -1,9 +1,12 @@
 export const TICK_RATE = 30;
 export const SUPPLY_CAP_MAX = 120;
 
-export type PlayerId = 1 | 2;
+export type PlayerId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 /** 0 is the neutral "owner" used for resource fields. */
 export type Owner = 0 | PlayerId;
+
+export const MAX_PLAYERS = 8;
+export const ALL_PLAYER_IDS: readonly PlayerId[] = [1, 2, 3, 4, 5, 6, 7, 8];
 
 export type FactionId = 'concord' | 'tessellate';
 export type ResourceKind = 'scrap' | 'lumen';
@@ -163,6 +166,10 @@ export interface Player {
   unitsLost: number;
   startX: number;
   startY: number;
+  /** Alliance group. Players sharing a team never fight and share vision. */
+  team: number;
+  /** Display name, shown in the HUD and score panel. */
+  name: string;
   /** Upgrade tiers (0 = base, 1 = tier I). */
   techWeapon: number;
   techArmor: number;

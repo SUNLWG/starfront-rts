@@ -31,11 +31,19 @@ import type {
   ResourceKind,
 } from './types';
 
+export interface PlayerSetup {
+  id: PlayerId;
+  faction: FactionId;
+  /** Players sharing a team never fight each other and share vision. */
+  team: number;
+  isAI: boolean;
+  name?: string;
+}
+
 export interface WorldOptions {
   grid: Grid;
   seed: number;
-  factions: Record<PlayerId, FactionId>;
-  aiPlayers: PlayerId[];
+  players: PlayerSetup[];
 }
 
 export class World {
@@ -49,10 +57,14 @@ export class World {
   readonly projectiles: Projectile[] = [];
   readonly effects: Effect[] = [];
   readonly players: Record<PlayerId, Player>;
+  /** Exactly the player slots in play this match, ascending. */
+  readonly playerIds: PlayerId[];
 
   tick = 0;
-  /** 0 while the match is live, otherwise the winning player. */
+  /** 0 while the match is live, otherwise a surviving member of the winning team. */
   winner: 0 | PlayerId = 0;
+  /** 0 while the match is live, otherwise the winning team number. */
+  winnerTeam = 0;
   /** Short, human-readable notices for the HUD ticker. */
   readonly notices: { text: string; tick: number; player: Owner }[] = [];
   /**
@@ -70,10 +82,10 @@ export class World {
     this.pf = new PathFinder(opts.grid.w, opts.grid.h);
     this.spatial = new SpatialHash(opts.grid.worldW, opts.grid.worldH, TILE * 3);
 
-    const mk = (id: PlayerId): Player => ({
-      id,
-      faction: opts.factions[id],
-      isAI: opts.aiPlayers.includes(id),
+    const mk = (s: PlayerSetup): Player => ({
+      id: s.id,
+      faction: s.faction,
+      isAI: s.isAI,
       defeated: false,
       scrap: STARTING_SCRAP,
       lumen: STARTING_LUMEN,
@@ -86,10 +98,58 @@ export class World {
       unitsLost: 0,
       startX: 0,
       startY: 0,
+      team: s.team,
+      name: s.name ?? `Player ${s.id}`,
       techWeapon: 0,
       techArmor: 0,
     });
-    this.players = { 1: mk(1), 2: mk(2) };
+
+    this.players = {} as Record<PlayerId, Player>;
+    this.playerIds = opts.players.map((s) => s.id).sort((a, b) => a - b);
+    for (const s of opts.players) this.players[s.id] = mk(s);
+  }
+
+  // -- alliances -----------------------------------------------------------
+
+  /**
+   * Two owners are allied when they share a team. Neutral (0) is allied with
+   * nobody, and a player is always allied with themselves.
+   */
+  areAllied(a: Owner, b: Owner): boolean {
+    if (a === 0 || b === 0) return false;
+    if (a === b) return true;
+    return this.players[a].team === this.players[b].team;
+  }
+
+  /** True when `b` is a legal target for `a` — a live, non-allied owner. */
+  isHostile(a: Owner, b: Owner): boolean {
+    if (a === 0 || b === 0) return false;
+    return !this.areAllied(a, b);
+  }
+
+  /** Every live player not allied with `pid`. */
+  enemiesOf(pid: PlayerId): Player[] {
+    const out: Player[] = [];
+    for (const id of this.playerIds) {
+      const p = this.players[id];
+      if (p.defeated || this.areAllied(pid, id)) continue;
+      out.push(p);
+    }
+    return out;
+  }
+
+  /** The nearest live enemy start position, for AI targeting. */
+  nearestEnemy(pid: PlayerId, x: number, y: number): Player | null {
+    let best: Player | null = null;
+    let bestD = Infinity;
+    for (const p of this.enemiesOf(pid)) {
+      const d = dist(p.startX, p.startY, x, y);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return best;
   }
 
   // -- entity lifecycle ----------------------------------------------------
@@ -301,7 +361,7 @@ export class World {
   }
 
   recomputeSupply(): void {
-    for (const pid of [1, 2] as PlayerId[]) {
+    for (const pid of this.playerIds) {
       const p = this.players[pid];
       p.supplyUsed = 0;
       p.supplyCap = 0;
@@ -314,7 +374,7 @@ export class World {
         this.players[e.owner].supplyCap += buildingDef(e.defId).supplyAdd;
       }
     }
-    for (const pid of [1, 2] as PlayerId[]) {
+    for (const pid of this.playerIds) {
       const p = this.players[pid];
       p.supplyCap = Math.min(p.supplyCap, SUPPLY_CAP_MAX);
     }

@@ -1,8 +1,16 @@
 import { FACTIONS, buildingDef, unitDef } from '../sim/defs';
 import type { BuildingDef, UnitDef } from '../sim/defs';
+import { PLAYER_COLORS } from '../sim/colors';
 import { EKind, TICK_RATE } from '../sim/types';
 import type { Entity, PlayerId } from '../sim/types';
 import type { World } from '../sim/world';
+
+/** Player names come from a lobby, so they are never trusted as markup. */
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) =>
+    c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : '&#39;',
+  );
+}
 
 export interface CommandButton {
   key: string;
@@ -328,18 +336,50 @@ export class Hud {
       this.bannerEl.innerHTML = '';
       return;
     }
-    const won = w.winner === this.pid;
     const me = w.players[this.pid];
+    const won = w.winnerTeam !== 0 && w.winnerTeam === me.team;
+    const allies = w.playerIds.filter((id) => id !== this.pid && w.areAllied(this.pid, id));
     this.bannerEl.className = won ? 'win' : 'lose';
+
+    // In anything bigger than a duel, show the full standings.
+    const standings =
+      w.playerIds.length <= 2
+        ? ''
+        : `<table class="standings">
+            <tr><th></th><th>Player</th><th>Team</th><th>Built</th><th>Lost</th><th>Mined</th></tr>
+            ${w.playerIds
+              .map((id) => {
+                const p = w.players[id];
+                const pal = PLAYER_COLORS[id];
+                const out = p.defeated ? ' class="out"' : '';
+                return `<tr${out}>
+                  <td><i style="background:${pal.body}"></i></td>
+                  <td>${escapeHtml(p.name)}</td>
+                  <td>${p.team}</td>
+                  <td>${p.unitsBuilt}</td>
+                  <td>${p.unitsLost}</td>
+                  <td>${p.scrapMined + p.lumenMined}</td>
+                </tr>`;
+              })
+              .join('')}
+          </table>`;
+
+    const subtitle = won
+      ? allies.length > 0
+        ? 'Your team holds the field.'
+        : 'The opposing base has been levelled.'
+      : 'Your base has fallen.';
+
     this.bannerEl.innerHTML = `
       <h1>${won ? 'Victory' : 'Defeat'}</h1>
-      <p>${won ? 'The opposing base has been levelled.' : 'Your base has fallen.'}</p>
+      <p>${subtitle}</p>
       <div class="summary">
         <span>Scrap mined <b>${me.scrapMined}</b></span>
         <span>Lumen mined <b>${me.lumenMined}</b></span>
         <span>Units built <b>${me.unitsBuilt}</b></span>
         <span>Units lost <b>${me.unitsLost}</b></span>
       </div>
+      ${standings}
       <button id="replay">New match</button>
     `;
     const btn = this.bannerEl.querySelector<HTMLButtonElement>('#replay');

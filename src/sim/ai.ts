@@ -58,6 +58,8 @@ export class AiController {
   private lastPlaceTick = -999;
   /** Rotating staging point so pushes do not always take the same lane. */
   private pushIndex = 0;
+  /** Who the current push is aimed at; 0 when not attacking. */
+  private targetPid: 0 | PlayerId = 0;
 
   constructor(pid: PlayerId, difficulty: AiDifficulty) {
     this.pid = pid;
@@ -194,10 +196,10 @@ export class AiController {
     const isTurret = buildingDef(defId).attack !== null;
     const baseX = worldToTile(hq.x);
     const baseY = worldToTile(hq.y);
-    // Turrets go forward, toward the enemy; everything else hugs the base.
-    const enemy = w.players[this.pid === 1 ? 2 : 1];
-    const towardX = isTurret ? Math.sign(enemy.startX - hq.x) : 0;
-    const towardY = isTurret ? Math.sign(enemy.startY - hq.y) : 0;
+    // Turrets go forward, toward the closest threat; everything else hugs the base.
+    const enemy = w.nearestEnemy(this.pid, hq.x, hq.y);
+    const towardX = isTurret && enemy ? Math.sign(enemy.startX - hq.x) : 0;
+    const towardY = isTurret && enemy ? Math.sign(enemy.startY - hq.y) : 0;
     const originX = baseX + towardX * 6;
     const originY = baseY + towardY * 6;
 
@@ -245,19 +247,24 @@ export class AiController {
 
   private manageAggression(w: World, units: Entity[], armySupply: number): void {
     const army = units.filter((e) => !unitDef(e.defId).worker);
+    const me = w.players[this.pid];
 
     if (!this.attacking && armySupply >= this.nextPushSupply) {
+      // Pick the weakest reachable enemy rather than always the nearest, so
+      // the AI finishes off a crippled rival instead of feeding a strong one.
+      const target = this.chooseTarget(w, me.startX, me.startY);
+      if (!target) return;
       this.attacking = true;
-      const enemy = w.players[this.pid === 1 ? 2 : 1];
+      this.targetPid = target.id;
       const stagger = this.pushIndex++ % 3;
       const jitterX = (stagger - 1) * TILE * 6;
       const jitterY = (1 - stagger) * TILE * 6;
       for (const u of army) {
         u.order.kind = 'attackMove';
         u.order.targetId = -1;
-        setMoveTarget(w, u, enemy.startX + jitterX, enemy.startY + jitterY);
+        setMoveTarget(w, u, target.startX + jitterX, target.startY + jitterY);
       }
-      w.notice('Enemy forces on the move', this.pid);
+      w.notice(`${me.name} is on the move`, this.pid);
     }
 
     if (this.attacking) {
@@ -265,17 +272,45 @@ export class AiController {
       if (army.length === 0) {
         this.attacking = false;
         this.nextPushSupply += this.profile.pushGrowth;
+        this.targetPid = 0;
       } else {
-        // Keep stragglers moving.
-        const enemy = w.players[this.pid === 1 ? 2 : 1];
+        // Keep stragglers moving, retargeting if the victim is already out.
+        let target = this.targetPid === 0 ? null : w.players[this.targetPid];
+        if (!target || target.defeated || w.areAllied(this.pid, target.id)) {
+          target = this.chooseTarget(w, me.startX, me.startY);
+          this.targetPid = target ? target.id : 0;
+        }
+        if (!target) return;
         for (const u of army) {
           if (u.order.kind === 'idle') {
             u.order.kind = 'attackMove';
-            setMoveTarget(w, u, enemy.startX, enemy.startY);
+            setMoveTarget(w, u, target.startX, target.startY);
           }
         }
       }
     }
+  }
+
+  /**
+   * Scores live enemies by distance and weakness. Closer and weaker wins, so
+   * an eight-player free-for-all does not have everyone beeline one victim.
+   */
+  private chooseTarget(w: World, fromX: number, fromY: number) {
+    const enemies = w.enemiesOf(this.pid);
+    if (enemies.length === 0) return null;
+
+    let best = enemies[0];
+    let bestScore = -Infinity;
+    for (const p of enemies) {
+      const d = dist(p.startX, p.startY, fromX, fromY) / TILE;
+      // Supply is a cheap proxy for how much army is waiting for us.
+      const score = -d * 1.5 - p.supplyUsed * 0.8;
+      if (score > bestScore) {
+        bestScore = score;
+        best = p;
+      }
+    }
+    return best;
   }
 
   /** Pulls idle defenders onto anything shooting at the base. */
@@ -285,7 +320,7 @@ export class AiController {
 
     let threat: Entity | null = null;
     for (const e of w.entities) {
-      if (!e.alive || e.owner === this.pid || e.owner === 0) continue;
+      if (!e.alive || !w.isHostile(this.pid, e.owner)) continue;
       if (e.kind === EKind.Resource) continue;
       if (dist(e.x, e.y, hq.x, hq.y) < TILE * 16) {
         threat = e;

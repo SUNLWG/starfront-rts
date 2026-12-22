@@ -16,6 +16,8 @@ export const FOG_INTERVAL = 6;
  * Anything currently visible drops to "explored", then every owned entity
  * re-stamps a circle of sight. Explored tiles stay explored forever — you
  * remember terrain you have walked, you just cannot see what moved there.
+ *
+ * Allies share vision: a teammate's scout lights the map for you too.
  */
 export function updateFog(w: World, pid: PlayerId): void {
   const p = w.players[pid];
@@ -28,7 +30,8 @@ export function updateFog(w: World, pid: PlayerId): void {
   }
 
   for (const e of w.entities) {
-    if (!e.alive || e.owner !== pid) continue;
+    if (!e.alive || e.owner === 0) continue;
+    if (e.owner !== pid && !w.areAllied(pid, e.owner)) continue;
     const sight = w.sightOf(e);
     if (sight <= 0) continue;
     stamp(fog, gw, gh, e, sight);
@@ -81,6 +84,6 @@ export function isExplored(w: World, pid: PlayerId, x: number, y: number): boole
  * while a tile they occupy is lit.
  */
 export function canSeeEntity(w: World, pid: PlayerId, e: Entity): boolean {
-  if (e.owner === pid) return true;
+  if (e.owner === pid || w.areAllied(pid, e.owner)) return true;
   return isVisible(w, pid, e.x, e.y);
 }

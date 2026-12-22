@@ -6,6 +6,8 @@ import type { AiDifficulty } from './sim/ai';
 import { buildingDef, unitDef } from './sim/defs';
 import { createMatch } from './sim/mapgen';
 import type { MapType } from './sim/mapgen';
+import { activeSlots, defaultSlotName, defaultSlots, toPlayerSetups } from './sim/match';
+import type { MatchConfig } from './sim/match';
 import type { FactionId } from './sim/types';
 import { EKind, TICK_RATE } from './sim/types';
 import type { Entity, PlayerId } from './sim/types';
@@ -27,7 +29,11 @@ import { Hud } from './ui/hud';
 import { AudioEngine } from './audio/sound';
 
 const TICK_MS = 1000 / TICK_RATE;
-const PID: PlayerId = 1;
+/**
+ * The slot this client drives. Set once per match before the Game is built —
+ * in multiplayer each machine gets a different one.
+ */
+let PID: PlayerId = 1;
 
 class Game {
   world: World;
@@ -87,12 +93,25 @@ class Game {
   private menuOpen = false;
   /** Space-pause, kept separate so closing the menu doesn't unpause it. */
   private manualPause = false;
-  readonly settings: { seed: number; faction: FactionId; diff: AiDifficulty; mapType: MapType };
+  readonly config: MatchConfig;
 
-  constructor(seed: number, playerFaction: FactionId, enemyFaction: FactionId, diff: AiDifficulty, mapType: MapType = 'ashfall') {
-    this.settings = { seed, faction: playerFaction, diff, mapType };
-    this.world = createMatch({ seed, playerFaction, enemyFaction, mapType });
-    this.ais = [new AiController(2, diff)];
+  constructor(config: MatchConfig) {
+    this.config = config;
+    PID = config.localPid;
+    this.view.pid = config.localPid;
+
+    this.world = createMatch({
+      seed: config.seed,
+      players: toPlayerSetups(config),
+      mapType: config.mapType,
+    });
+
+    // Every AI slot gets a controller; human slots are driven by input or net.
+    this.ais = activeSlots(config)
+      .filter((s) => s.kind === 'ai')
+      .map((s) => new AiController(s.id, s.aiDifficulty));
+
+    const seed = config.seed;
 
     this.canvas = document.getElementById('game') as HTMLCanvasElement;
     const c = this.canvas.getContext('2d');
@@ -126,7 +145,7 @@ class Game {
     this.bindEvents();
     this.lastFrame = performance.now();
     // Queue up the faction ambient music — it will start on the first user gesture.
-    this.audio.startMusic(playerFaction);
+    this.audio.startMusic(this.world.players[PID].faction);
     requestAnimationFrame(this.frame);
   }
 
@@ -760,8 +779,10 @@ class Game {
   }
 
   private onRestart(): void {
+    const cfg = this.config;
     this.destroy();
-    startGame(this.settings.faction, this.settings.diff, this.settings.mapType);
+    // Same roster and map, fresh seed.
+    startMatch({ ...cfg, seed: (Math.random() * 0xffffffff) >>> 0 });
   }
 
   private onQuit(): void {
@@ -817,13 +838,28 @@ class Game {
 /** The live match, so Restart can tear the old one down cleanly. */
 let current: Game | null = null;
 
-function startGame(playerFaction: FactionId, diff: AiDifficulty, mapType: MapType = 'ashfall'): void {
-  const enemyFaction: FactionId = playerFaction === 'concord' ? 'tessellate' : 'concord';
-  const seed = (Math.random() * 0xffffffff) >>> 0;
+/** Boots a match from a fully-resolved roster. */
+export function startMatch(config: MatchConfig): void {
   document.getElementById('menu')?.classList.add('hidden');
+  document.getElementById('lobby')?.classList.add('hidden');
   document.getElementById('app')?.classList.remove('hidden');
   current?.destroy();
-  current = new Game(seed, playerFaction, enemyFaction, diff, mapType);
+  current = new Game(config);
+}
+
+/** Quick 1v1 against the AI, from the front-page controls. */
+function startGame(playerFaction: FactionId, diff: AiDifficulty, mapType: MapType = 'ashfall'): void {
+  const enemyFaction: FactionId = playerFaction === 'concord' ? 'tessellate' : 'concord';
+  startMatch({
+    seed: (Math.random() * 0xffffffff) >>> 0,
+    mapType,
+    localPid: 1,
+    slots: [
+      { id: 1, kind: 'human', faction: playerFaction, team: 1, aiDifficulty: diff, name: 'You' },
+      { id: 2, kind: 'ai', faction: enemyFaction, team: 2, aiDifficulty: diff, name: defaultSlotName(2, 'ai', diff) },
+      ...defaultSlots().slice(2).map((s) => ({ ...s, kind: 'closed' as const })),
+    ],
+  });
 }
 
 function boot(): void {

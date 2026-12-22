@@ -36,7 +36,7 @@ export function acquireTarget(
   for (let i = 0; i < ids.length; i++) {
     const other = w.byId.get(ids[i]);
     if (!other || !other.alive) continue;
-    if (other.owner === 0 || other.owner === e.owner) continue;
+    if (!w.isHostile(e.owner, other.owner)) continue;
     if (other.kind === EKind.Resource) continue;
     const d = w.edgeDist(e, other);
     if (d > radius) continue;
@@ -159,7 +159,7 @@ function detonate(w: World, p: Projectile, direct: Entity | null): void {
     for (let i = 0; i < ids.length; i++) {
       const other = w.byId.get(ids[i]);
       if (!other || !other.alive || hit.has(other.id)) continue;
-      if (other.owner === 0 || other.owner === p.owner) continue;
+      if (!w.isHostile(p.owner, other.owner)) continue;
       if (other.kind === EKind.Resource) continue;
       const d = Math.max(0, dist(other.x, other.y, p.x, p.y) - other.radius);
       if (d > p.splash) continue;
@@ -216,7 +216,7 @@ export function tickBuildingWeapons(w: World, e: Entity): void {
   for (let i = 0; i < ids.length; i++) {
     const other = w.byId.get(ids[i]);
     if (!other || !other.alive) continue;
-    if (other.owner === 0 || other.owner === e.owner) continue;
+    if (!w.isHostile(e.owner, other.owner)) continue;
     if (other.kind === EKind.Resource) continue;
     const d = w.edgeDist(e, other);
     if (d > def.attack.range) continue;

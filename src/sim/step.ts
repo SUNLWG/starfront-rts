@@ -26,8 +26,7 @@ export function stepWorld(w: World, ais: AiController[]): void {
   }
 
   if (w.tick % FOG_INTERVAL === 0) {
-    updateFog(w, 1);
-    updateFog(w, 2);
+    for (const pid of w.playerIds) updateFog(w, pid);
   }
 
   if (w.tick % AI_INTERVAL === 0) {
@@ -68,36 +67,58 @@ export function stepWorld(w: World, ais: AiController[]): void {
 
 /**
  * A player is out once they have no structures left and no workers to rebuild
- * with — stray soldiers alone are not a comeback.
+ * with — stray soldiers alone are not a comeback. The match ends when only
+ * one team still has a live member.
  */
 function checkVictory(w: World): void {
   if (w.winner !== 0) return;
 
-  const alive: Record<PlayerId, boolean> = { 1: false, 2: false };
-  const hasWorker: Record<PlayerId, boolean> = { 1: false, 2: false };
+  const hasBuilding = new Set<PlayerId>();
+  const hasWorker = new Set<PlayerId>();
 
   for (const e of w.entities) {
     if (!e.alive || e.owner === 0) continue;
     if (e.kind === EKind.Building) {
-      alive[e.owner] = true;
+      hasBuilding.add(e.owner);
     } else if (e.kind === EKind.Unit) {
       const def = w.unitDefOf(e);
-      if (def?.worker) hasWorker[e.owner] = true;
+      if (def?.worker) hasWorker.add(e.owner);
     }
   }
 
-  for (const pid of [1, 2] as PlayerId[]) {
-    const stillIn = alive[pid] || hasWorker[pid];
-    if (!stillIn && !w.players[pid].defeated) {
-      w.players[pid].defeated = true;
+  for (const pid of w.playerIds) {
+    const p = w.players[pid];
+    if (p.defeated) continue;
+    if (!hasBuilding.has(pid) && !hasWorker.has(pid)) {
+      p.defeated = true;
+      w.notice(`${p.name} has been eliminated`, pid);
     }
   }
 
-  const p1Out = w.players[1].defeated;
-  const p2Out = w.players[2].defeated;
-  if (p1Out && !p2Out) w.winner = 2;
-  else if (p2Out && !p1Out) w.winner = 1;
-  else if (p1Out && p2Out) w.winner = 1;
+  // Count the teams still standing.
+  const liveTeams = new Set<number>();
+  for (const pid of w.playerIds) {
+    const p = w.players[pid];
+    if (!p.defeated) liveTeams.add(p.team);
+  }
+
+  if (liveTeams.size > 1) return;
+
+  if (liveTeams.size === 1) {
+    const team = [...liveTeams][0];
+    w.winnerTeam = team;
+    // Report a representative survivor so single-player UI keeps working.
+    for (const pid of w.playerIds) {
+      if (!w.players[pid].defeated && w.players[pid].team === team) {
+        w.winner = pid;
+        return;
+      }
+    }
+  } else {
+    // Mutual annihilation — award it to the lowest surviving slot.
+    w.winner = w.playerIds[0];
+    w.winnerTeam = w.players[w.winner].team;
+  }
 }
 
 /** Total HP of everything a player owns — used for the match summary graph. */
