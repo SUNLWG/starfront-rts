@@ -86,3 +86,43 @@
   .mode-bar { margin-bottom: 20px; padding-bottom: 14px; }
   .settings { margin: 18px 0; gap: 14px; }
 }
+
+/* --- One-click start ------------------------------------------------------
+   The primary path. Everything the setup panel offers still exists, but a
+   first-time player should not have to answer five questions before seeing
+   the game. */
+.quick {
+  display: block;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 16px 20px;
+  background: #eca46f;
+  color: #261d17;
+  border: 1px solid #f8be8c;
+  border-radius: 2px;
+  font: 750 22px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.quick:hover { background: #f6ba8a; }
+.quick span { float: right; font-size: 26px; line-height: 1; }
+.quick small {
+  display: block;
+  margin-top: 3px;
+  font: 400 13px var(--font);
+  color: #4a382c;
+}
+
+/* The detailed setup, folded away until wanted. */
+.customise { margin-bottom: 14px; }
+.customise > summary {
+  cursor: pointer;
+  padding: 9px 2px;
+  font: 600 14px var(--font);
+  color: #b9a894;
+  list-style: none;
+}
+.customise > summary::-webkit-details-marker { display: none; }
+.customise > summary::before { content: '▸ '; color: #7d6e5f; }
+.customise[open] > summary::before { content: '▾ '; }
+.customise > summary:hover { color: #e4d4c0; }

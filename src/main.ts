@@ -1043,6 +1043,14 @@ function boot(): void {
     );
   });
 
+  // Play with no decisions at all. Everything the setup panel offers still
+  // exists — it is just no longer in the way of someone who only wants to
+  // start a game. A one-on-one against the gentlest opponent on the most
+  // open map is the easiest thing to learn the controls on.
+  document.getElementById('quick')?.addEventListener('click', () => {
+    startGame(FACTION_IDS[0], 'cadet', 'ashfall', 2, 'ffa');
+  });
+
   bootMultiplayer();
 }
 

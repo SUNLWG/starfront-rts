@@ -22,6 +22,15 @@
             <h2>Skirmish</h2>
             <button id="btn-mp">Multiplayer <span aria-hidden="true">↗</span></button>
           </div>
+
+          <!-- One click to play. Everything below is optional. -->
+          <button id="quick" class="quick">
+            Play <span aria-hidden="true">→</span>
+            <small>One on one against a gentle opponent</small>
+          </button>
+
+          <details class="customise">
+            <summary>Set up the match yourself</summary>
           <fieldset class="faction-picker">
             <legend>Choose your faction</legend>
             <div id="faction"></div>
@@ -61,6 +70,8 @@
             </label>
           </div>
           <button id="start">Begin match <span aria-hidden="true">→</span></button>
+          </details>
+
           <details class="controls-guide">
             <summary>Field controls</summary>
             <dl>
