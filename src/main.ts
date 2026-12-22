@@ -1,4 +1,6 @@
 import './style.css';
+import { PLAYER_COLORS } from './sim/colors';
+import { drawStructure } from './render/structures';
 import './menu.css';
 import { TILE, worldToTile } from './engine/grid';
 import { dist } from './engine/math';
@@ -1051,9 +1053,19 @@ function boot(): void {
     radio.checked = id === FACTION_IDS[0];
     const card = document.createElement('span');
     card.className = 'faction-card';
-    const icon = document.createElement('span');
-    icon.className = `faction-icon ${id}`;
+    // The faction's HQ, drawn by the same painter the battlefield uses.
+    const icon = document.createElement('canvas');
+    icon.className = 'faction-icon';
+    icon.width = icon.height = 116;
     icon.setAttribute('aria-hidden', 'true');
+    const ictx = icon.getContext('2d');
+    if (ictx) {
+      ictx.translate(58, 58);
+      ictx.scale(1.15, 1.15);
+      drawStructure(ictx, FACTIONS[id].style, {
+        look: 'hq', w: 93, h: 93, pal: PLAYER_COLORS[1], phase: 1, facing: 0, walking: false,
+      });
+    }
     const sp = FACTIONS[id].specialty;
     const perk = document.createElement('small');
     perk.className = 'faction-perk';
