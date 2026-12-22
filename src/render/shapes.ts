@@ -1,3 +1,4 @@
+import { drawUnitSprite } from './unitSprites';
 import type { FactionStyle, ShapeId } from '../sim/defs';
 import type { PlayerPalette } from '../sim/colors';
 
@@ -32,6 +33,8 @@ export function drawUnitShape(
   size: number,
   pal: PlayerPalette,
 ): void {
+  if (drawUnitSprite(ctx, shape, size, pal)) return;
+
   ctx.lineJoin = 'round';
   ctx.fillStyle = pal.body;
   ctx.strokeStyle = pal.edge;

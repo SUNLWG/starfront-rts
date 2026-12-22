@@ -4,7 +4,7 @@ import { createMatch } from '../../src/sim/mapgen';
 import { stepWorld } from '../../src/sim/step';
 import { EKind } from '../../src/sim/types';
 import { applyCommand } from '../../src/sim/commands';
-import { buildingDef, unitDef } from '../../src/sim/defs';
+import { buildingDef } from '../../src/sim/defs';
 
 const wayfarer = (seed = 4242) => createMatch({ seed, players: [
   { id: 1, faction: 'wayfarer', team: 1, isAI: false },

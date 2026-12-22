@@ -1,8 +1,7 @@
 # Ashfall
 
-An original real-time strategy game that runs in the browser. No engine, no
-art assets, no dependencies at runtime — the whole thing is TypeScript and a
-2D canvas.
+An original real-time strategy game built with TypeScript and a 2D canvas.
+Each faction has a hand-painted-style unit roster with player-colored armor.
 
 Mine scrap and lumen, raise a base, build an army, and level the enemy
 headquarters before they level yours.
