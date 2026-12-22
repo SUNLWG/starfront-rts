@@ -657,38 +657,39 @@ export function drawUnitShape(
       ctx.lineWidth = lw;
       // Legs at 120° — two forward, one trailing.
       ctx.strokeStyle = pal.edge; // legs read against dark ground
-      ctx.lineWidth = size * 0.17;
+      ctx.lineWidth = size * 0.26;
       for (const a of [-2.2, 0.0, 2.2]) {
-        const kx = Math.cos(a) * size * 0.72;
-        const ky = Math.sin(a) * size * 0.72;
+        const kx = Math.cos(a) * size * 1.15;
+        const ky = Math.sin(a) * size * 1.15;
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.lineTo(kx * 0.55, ky * 0.55); // knee
         ctx.lineTo(kx, ky);
         ctx.stroke();
         // Foot pad
-        ctx.fillStyle = pal.dim;
+        ctx.fillStyle = pal.edge;
         ctx.beginPath();
-        ctx.arc(kx, ky, size * 0.13, 0, Math.PI * 2);
+        ctx.arc(kx, ky, size * 0.2, 0, Math.PI * 2);
         ctx.fill();
       }
       // Cargo sling slung beneath the frame.
       ctx.fillStyle = pal.dim;
       ctx.beginPath();
-      ctx.ellipse(-size * 0.1, size * 0.1, size * 0.4, size * 0.26, 0, 0, Math.PI * 2);
+      ctx.ellipse(-size * 0.15, size * 0.3, size * 0.62, size * 0.4, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       // Drum body
       ctx.strokeStyle = pal.edge;
       ctx.lineWidth = lw;
       ctx.fillStyle = pal.body;
       ctx.beginPath();
-      ctx.ellipse(0, 0, size * 0.5, size * 0.42, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -size * 0.05, size * 0.92, size * 0.74, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       // Forward sensor lamp
       ctx.fillStyle = pal.glow;
       ctx.beginPath();
-      ctx.arc(size * 0.3, 0, size * 0.14, 0, Math.PI * 2);
+      ctx.arc(size * 0.5, -size * 0.05, size * 0.24, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
@@ -696,13 +697,13 @@ export function drawUnitShape(
     case 'drifter': {
       // Canopied rifleman: two folding legs under a stretched fabric awning.
       const lw = Math.max(1, size * 0.14);
-      ctx.lineWidth = size * 0.14;
+      ctx.lineWidth = size * 0.2;
       ctx.strokeStyle = pal.edge; // legs read against dark ground
-      for (const oy of [-0.42, 0.42]) {
+      for (const oy of [-0.5, 0.5]) {
         ctx.beginPath();
-        ctx.moveTo(-size * 0.1, oy * size * 0.5);
-        ctx.lineTo(-size * 0.42, oy * size);
-        ctx.lineTo(-size * 0.12, oy * size * 1.35);
+        ctx.moveTo(-size * 0.1, oy * size * 0.6);
+        ctx.lineTo(-size * 0.5, oy * size * 1.15);
+        ctx.lineTo(-size * 0.14, oy * size * 1.6);
         ctx.stroke();
       }
       // Fabric canopy — a shallow arc, the faction's signature.
@@ -719,11 +720,11 @@ export function drawUnitShape(
       ctx.strokeStyle = pal.edge;
       ctx.fillStyle = pal.body;
       poly(ctx, [
-        [size * 0.46, size * 0.3],
-        [size * 0.52, -size * 0.3],
-        [-size * 0.2, -size * 0.46],
-        [-size * 0.44, 0],
-        [-size * 0.2, size * 0.46],
+        [size * 0.62, size * 0.44],
+        [size * 0.68, -size * 0.44],
+        [-size * 0.26, -size * 0.62],
+        [-size * 0.6, 0],
+        [-size * 0.26, size * 0.62],
       ]);
       ctx.fill();
       ctx.stroke();
@@ -793,10 +794,10 @@ export function drawUnitShape(
       ctx.lineWidth = lw;
       // Outrigger float and spar
       ctx.strokeStyle = pal.edge; // legs read against dark ground
-      ctx.lineWidth = size * 0.1;
+      ctx.lineWidth = size * 0.15;
       ctx.beginPath();
       ctx.moveTo(0, size * 0.2);
-      ctx.lineTo(-size * 0.1, size * 0.78);
+      ctx.lineTo(-size * 0.1, size * 0.95);
       ctx.stroke();
       ctx.fillStyle = pal.dim;
       ctx.beginPath();
@@ -894,11 +895,11 @@ export function drawUnitShape(
       // Field mechanic: small walker with a canopy and two tool arms.
       const lw = Math.max(1, size * 0.13);
       ctx.strokeStyle = pal.edge; // legs read against dark ground
-      ctx.lineWidth = size * 0.13;
-      for (const oy of [-0.5, 0.5]) {
+      ctx.lineWidth = size * 0.19;
+      for (const oy of [-0.55, 0.55]) {
         ctx.beginPath();
-        ctx.moveTo(-size * 0.1, oy * size * 0.4);
-        ctx.lineTo(-size * 0.3, oy * size * 0.95);
+        ctx.moveTo(-size * 0.1, oy * size * 0.5);
+        ctx.lineTo(-size * 0.38, oy * size * 1.25);
         ctx.stroke();
       }
       // Canopy
@@ -915,7 +916,7 @@ export function drawUnitShape(
       ctx.strokeStyle = pal.edge;
       ctx.fillStyle = pal.body;
       ctx.beginPath();
-      ctx.ellipse(0, 0, size * 0.46, size * 0.4, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, size * 0.82, size * 0.7, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       // Tool arms
@@ -929,8 +930,8 @@ export function drawUnitShape(
       }
       // Repair spark — the green cross reads as "support" at a glance.
       ctx.fillStyle = '#9bf07a';
-      ctx.fillRect(-size * 0.11, -size * 0.34, size * 0.22, size * 0.68);
-      ctx.fillRect(-size * 0.34, -size * 0.11, size * 0.68, size * 0.22);
+      ctx.fillRect(-size * 0.16, -size * 0.5, size * 0.32, size * 1.0);
+      ctx.fillRect(-size * 0.5, -size * 0.16, size * 1.0, size * 0.32);
       break;
     }
 

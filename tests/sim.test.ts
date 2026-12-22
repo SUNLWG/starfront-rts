@@ -1120,3 +1120,54 @@ describe('two-client lockstep', () => {
     expect(a.world.tick).toBeGreaterThan(tickWhenCut + 10);
   });
 });
+
+describe('mobile HQ unit ejection', () => {
+  /**
+   * A Caravan often anchors in a gap, so the obvious way out of its footprint
+   * is straight into rock. Dropping a unit on an impassable tile strands it
+   * for the rest of the match: canStand fails, so nudge can never move it.
+   */
+  it('never ejects a unit onto impassable ground', () => {
+    const w = createMatch({
+      seed: 4242,
+      players: [
+        { id: 1, faction: 'wayfarer', team: 1, isAI: false },
+        { id: 2, faction: 'concord', team: 2, isAI: false },
+      ],
+    });
+    const hq = w.entities.find((e) => e.owner === 1 && e.defId === 'caravan')!;
+    w.players[1].lumen = 500;
+    applyCommand(w, 1, { k: 'pack', bid: hq.id });
+    for (let i = 0; i < buildingDef('caravan').mobile!.packTicks + 2; i++) stepWorld(w, []);
+    expect(hq.mobility).toBe('walking');
+
+    // Wall off the column just right of the footprint, so the natural exit
+    // is blocked.
+    const tx = hq.tileX;
+    const ty = hq.tileY;
+    for (let y = ty - 4; y < ty + hq.tileH + 4; y++) {
+      for (let x = tx + hq.tileW; x < tx + hq.tileW + 3; x++) {
+        if (w.grid.inBounds(x, y)) w.grid.terrain[w.grid.idx(x, y)] = Terrain.Rock;
+      }
+    }
+
+    // Park a worker against that edge, inside the footprint, then anchor.
+    const victim = w.entities.find((e) => e.owner === 1 && e.kind === EKind.Unit)!;
+    victim.x = (tx + hq.tileW) * TILE - 4;
+    victim.y = (ty + 2) * TILE;
+    expect(applyCommand(w, 1, { k: 'anchor', bid: hq.id }).ok).toBe(true);
+
+    const vtx = Math.floor(victim.x / TILE);
+    const vty = Math.floor(victim.y / TILE);
+    expect(w.grid.passable(vtx, vty), 'worker was ejected into impassable ground').toBe(true);
+
+    // And it must still be able to walk away.
+    const before = { x: victim.x, y: victim.y };
+    victim.order.kind = 'move';
+    victim.order.tx = hq.x - TILE * 8;
+    victim.order.ty = hq.y;
+    for (let i = 0; i < 300; i++) stepWorld(w, []);
+    const moved = Math.hypot(victim.x - before.x, victim.y - before.y);
+    expect(moved, 'ejected worker could never move again').toBeGreaterThan(TILE);
+  });
+});

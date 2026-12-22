@@ -1,4 +1,4 @@
-import { TILE, worldToTile } from '../engine/grid';
+import { TILE, nearestPassable, tileCenter, worldToTile } from '../engine/grid';
 import { buildingDef } from './defs';
 import type { MobileSpec } from './defs';
 import { EKind } from './types';
@@ -181,11 +181,41 @@ function ejectUnitsFrom(w: World, tx: number, ty: number, tw: number, th: number
     const outX = (tw * TILE) / 2 - Math.abs(dx);
     const outY = (th * TILE) / 2 - Math.abs(dy);
     const pad = u.radius + 2;
-    if (outX < outY) {
-      u.x = dx >= 0 ? x1 + pad : x0 - pad;
-    } else {
-      u.y = dy >= 0 ? y1 + pad : y0 - pad;
+
+    // Try the short axis, then the other one. The obvious exit is often into
+    // rock — the Caravan tends to anchor in gaps — and dropping a unit onto an
+    // impassable tile strands it permanently: canStand fails, so nudge can
+    // never move it again and it sits there for the rest of the match.
+    const candidates: Array<[number, number]> =
+      outX < outY
+        ? [
+            [dx >= 0 ? x1 + pad : x0 - pad, u.y],
+            [u.x, dy >= 0 ? y1 + pad : y0 - pad],
+          ]
+        : [
+            [u.x, dy >= 0 ? y1 + pad : y0 - pad],
+            [dx >= 0 ? x1 + pad : x0 - pad, u.y],
+          ];
+
+    let placed = false;
+    for (const [nx, ny] of candidates) {
+      if (w.grid.passable(worldToTile(nx), worldToTile(ny))) {
+        u.x = nx;
+        u.y = ny;
+        placed = true;
+        break;
+      }
     }
+    if (!placed) {
+      // Both exits are blocked. Fall back to the nearest standable tile, which
+      // scans in a fixed order and so picks the same tile on every client.
+      const spot = nearestPassable(w.grid, worldToTile(u.x), worldToTile(u.y));
+      if (spot) {
+        u.x = tileCenter(spot.tx);
+        u.y = tileCenter(spot.ty);
+      }
+    }
+
     u.px = u.x;
     u.py = u.y;
     clearPath(u);
