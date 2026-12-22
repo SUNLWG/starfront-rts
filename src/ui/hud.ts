@@ -26,7 +26,7 @@ export interface CommandButton {
 export interface HudCallbacks {
   onTrain: (building: Entity, unitId: string) => void;
   onBeginPlace: (defId: string) => void;
-  onCancelQueue: (building: Entity, index: number) => void;
+  onCancelQueue: (building: Entity, index: number, defId: string) => void;
   onCancelSite: (site: Entity) => void;
   onStop: () => void;
   onHold: () => void;
@@ -148,7 +148,7 @@ export class Hud {
     const items = e.queue
       .map((q, i) => {
         const pct = Math.round((1 - q.remaining / q.total) * 100);
-        return `<button class="qitem" data-qi="${i}" title="Click to cancel">
+        return `<button class="qitem" data-qi="${i}" data-qd="${q.defId}" title="Click to cancel">
             <span class="qname">${unitDef(q.defId).name}</span>
             <span class="qbar"><span style="width:${i === 0 ? pct : 0}%"></span></span>
           </button>`;
@@ -161,7 +161,7 @@ export class Hud {
     this.selEl.querySelectorAll<HTMLButtonElement>('.qitem').forEach((btn) => {
       btn.addEventListener('click', () => {
         const i = Number(btn.dataset.qi);
-        this.cb.onCancelQueue(e, i);
+        this.cb.onCancelQueue(e, i, btn.dataset.qd ?? '');
       });
     });
   }

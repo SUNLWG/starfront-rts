@@ -153,7 +153,7 @@ class Game {
     this.hud = new Hud(this.world, PID, {
       onTrain: (b, u) => this.train(b, u),
       onBeginPlace: (defId) => this.beginPlace(defId),
-      onCancelQueue: (b, i) => this.submit({ k: 'cancelQueue', bid: b.id, index: i }),
+      onCancelQueue: (b, i, defId) => this.submit({ k: 'cancelQueue', bid: b.id, index: i, defId }),
       onCancelSite: (s) => this.submit({ k: 'cancelSite', bid: s.id }),
       onStop: () => this.orderStop(),
       onHold: () => this.orderHold(),

@@ -1,5 +1,5 @@
 import { TILE } from '../engine/grid';
-import { buildingDef, unitDef } from './defs';
+import { buildingDef, isBuildingDef, isUnitDef, unitDef } from './defs';
 import { cancelConstruction, cancelQueueItem, canPlaceBuilding, enqueueUnit, placeBuilding } from './production';
 import { beginAnchor, beginPack, cancelPhase, orderRelocate } from './mobile';
 import { EKind } from './types';
@@ -23,7 +23,7 @@ export type GameCommand =
   | { k: 'stop'; ids: number[] }
   | { k: 'hold'; ids: number[] }
   | { k: 'train'; bid: number; unit: string }
-  | { k: 'cancelQueue'; bid: number; index: number }
+  | { k: 'cancelQueue'; bid: number; index: number; defId: string }
   | { k: 'cancelSite'; bid: number }
   | { k: 'place'; defId: string; tx: number; ty: number; builder: number }
   // Mobile structures. These write to grid.blocked — shared simulation state —
@@ -37,6 +37,52 @@ export interface CommandOutcome {
   ok: boolean;
   /** Shown to the issuing player only; never pushed into shared world state. */
   reason?: string;
+}
+
+const NUM = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+const IDS = (v: unknown): boolean =>
+  Array.isArray(v) && v.length <= 512 && v.every((n) => typeof n === 'number' && Number.isInteger(n));
+
+/**
+ * Checks that a value off the wire really is a command before it is applied.
+ *
+ * Commands arrive as parsed JSON from another machine, so nothing about their
+ * shape is guaranteed — a peer on a different build, or anyone with a console
+ * open, can send whatever they like. Without this, `{k:'order', ids: 17}`
+ * reaches `for (const id of ids)`, throws a TypeError out of the tick loop,
+ * and because the loop re-arms itself at the end of the frame the game never
+ * renders again. Validating shape here turns that into a dropped command.
+ *
+ * This is about shape only. Whether the sender is ALLOWED to do it is decided
+ * by applyCommand, identically on every client.
+ */
+export function isValidCommand(v: unknown): v is GameCommand {
+  if (!v || typeof v !== 'object') return false;
+  const c = v as Record<string, unknown>;
+  switch (c.k) {
+    case 'order':
+      return IDS(c.ids) && NUM(c.x) && NUM(c.y) && NUM(c.targetId) && typeof c.attackMove === 'boolean';
+    case 'rally':
+      return IDS(c.ids) && NUM(c.x) && NUM(c.y);
+    case 'stop':
+    case 'hold':
+      return IDS(c.ids);
+    case 'train':
+      return NUM(c.bid) && typeof c.unit === 'string' && isUnitDef(c.unit);
+    case 'cancelQueue':
+      return NUM(c.bid) && NUM(c.index) && typeof c.defId === 'string';
+    case 'cancelSite':
+    case 'pack':
+    case 'anchor':
+    case 'cancelPhase':
+      return NUM(c.bid);
+    case 'relocate':
+      return NUM(c.bid) && NUM(c.x) && NUM(c.y);
+    case 'place':
+      return typeof c.defId === 'string' && isBuildingDef(c.defId) && NUM(c.tx) && NUM(c.ty) && NUM(c.builder);
+    default:
+      return false;
+  }
 }
 
 /**
@@ -217,7 +263,29 @@ function doCancelQueue(
 ): CommandOutcome {
   const b = owned(w, pid, c.bid, EKind.Building);
   if (!b) return { ok: false, reason: 'Not yours' };
-  cancelQueueItem(w, b, c.index);
+
+  // The queue can shift between the click and the apply — under lockstep that
+  // is several ticks, long enough for the front item to finish. Cancelling by
+  // raw index would then splice whatever slid into that slot and refund the
+  // wrong price. Prefer the named item at the expected index, else the nearest
+  // other entry of the same type, else refuse.
+  let index = -1;
+  if (b.queue[c.index]?.defId === c.defId) {
+    index = c.index;
+  } else {
+    let bestDist = Infinity;
+    for (let i = 0; i < b.queue.length; i++) {
+      if (b.queue[i].defId !== c.defId) continue;
+      const d = Math.abs(i - c.index);
+      if (d < bestDist) {
+        bestDist = d;
+        index = i;
+      }
+    }
+  }
+  if (index < 0) return { ok: false, reason: 'Already gone' };
+
+  cancelQueueItem(w, b, index);
   return { ok: true };
 }
 

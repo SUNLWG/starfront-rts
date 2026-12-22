@@ -10,7 +10,7 @@ import { EKind } from '../src/sim/types';
 import type { FactionId, PlayerId } from '../src/sim/types';
 import { canPlaceBuilding, enqueueUnit } from '../src/sim/production';
 import { isVisible } from '../src/sim/fog';
-import { applyCommand } from '../src/sim/commands';
+import { applyCommand, isValidCommand } from '../src/sim/commands';
 import type { GameCommand } from '../src/sim/commands';
 import { ChecksumLedger, worldChecksum } from '../src/sim/checksum';
 import { LockstepNet } from '../src/net/lockstep';
@@ -719,7 +719,7 @@ describe('lockstep', () => {
     expect(() =>
       applyCommand(w, 1, { k: 'order', ids: [999999], x: 10, y: 10, targetId: 888888, attackMove: false }),
     ).not.toThrow();
-    expect(() => applyCommand(w, 1, { k: 'cancelQueue', bid: 777777, index: 3 })).not.toThrow();
+    expect(() => applyCommand(w, 1, { k: 'cancelQueue', bid: 777777, index: 3, defId: 'drone' })).not.toThrow();
   });
 
   it('notices when two worlds diverge', () => {
@@ -1169,5 +1169,103 @@ describe('mobile HQ unit ejection', () => {
     for (let i = 0; i < 300; i++) stepWorld(w, []);
     const moved = Math.hypot(victim.x - before.x, victim.y - before.y);
     expect(moved, 'ejected worker could never move again').toBeGreaterThan(TILE);
+  });
+});
+
+describe('command hardening', () => {
+  const duo = () =>
+    createMatch({
+      seed: 616,
+      players: [
+        { id: 1, faction: 'concord', team: 1, isAI: false },
+        { id: 2, faction: 'tessellate', team: 2, isAI: false },
+      ],
+    });
+
+  /**
+   * Under lockstep a cancel lands several ticks after the click, which is long
+   * enough for the front of the queue to finish. Cancelling by raw index would
+   * then splice whatever slid into that slot and refund the wrong price.
+   */
+  it('cancels the unit that was clicked, not whatever slid into its index', () => {
+    const w = duo();
+    const forge = w.spawnBuilding('forge', 1, 20, 20, true);
+    w.players[1].scrap = 2000;
+    w.players[1].lumen = 500; // the Scorcher costs lumen as well as scrap
+    w.players[1].supplyCap = 100; // room for three units on top of the workers
+    for (const u of ['lancer', 'scorcher', 'lancer']) {
+      expect(applyCommand(w, 1, { k: 'train', bid: forge.id, unit: u }).ok).toBe(true);
+    }
+    expect(forge.queue.map((q) => q.defId)).toEqual(['lancer', 'scorcher', 'lancer']);
+
+    // The player clicks the Scorcher at index 1. Before it lands, the leading
+    // Lancer completes and everything shifts down one.
+    forge.queue.shift();
+    expect(forge.queue.map((q) => q.defId)).toEqual(['scorcher', 'lancer']);
+
+    const scrapBefore = w.players[1].scrap;
+    applyCommand(w, 1, { k: 'cancelQueue', bid: forge.id, index: 1, defId: 'scorcher' });
+
+    expect(forge.queue.map((q) => q.defId), 'cancelled the wrong unit').toEqual(['lancer']);
+    expect(w.players[1].scrap - scrapBefore, 'refunded the wrong price').toBe(
+      unitDef('scorcher').costScrap,
+    );
+  });
+
+  it('refuses a cancel whose unit has already left the queue', () => {
+    const w = duo();
+    const forge = w.spawnBuilding('forge', 1, 20, 20, true);
+    w.players[1].scrap = 2000;
+    w.players[1].supplyCap = 100;
+    applyCommand(w, 1, { k: 'train', bid: forge.id, unit: 'lancer' });
+    const scrapBefore = w.players[1].scrap;
+    const r = applyCommand(w, 1, { k: 'cancelQueue', bid: forge.id, index: 0, defId: 'scorcher' });
+    expect(r.ok).toBe(false);
+    expect(forge.queue.length, 'cancelled something it should not have').toBe(1);
+    expect(w.players[1].scrap).toBe(scrapBefore);
+  });
+
+  /**
+   * Commands arrive as parsed JSON from another machine, so their shape is not
+   * guaranteed. An unvalidated one reaches `for (const id of ids)`, throws out
+   * of the tick loop, and the loop never re-arms — the game stops rendering.
+   */
+  it('rejects malformed commands off the wire', () => {
+    const bad: unknown[] = [
+      null,
+      42,
+      'order',
+      {},
+      { k: 'nope' },
+      { k: 'order', ids: 17, x: 0, y: 0, targetId: -1, attackMove: false },
+      { k: 'order', ids: [1], x: NaN, y: 0, targetId: -1, attackMove: false },
+      { k: 'order', ids: ['a'], x: 0, y: 0, targetId: -1, attackMove: false },
+      { k: 'train', bid: 1, unit: 'not_a_unit' },
+      { k: 'place', defId: 'not_a_building', tx: 1, ty: 1, builder: 2 },
+      { k: 'pack' },
+    ];
+    for (const c of bad) {
+      expect(isValidCommand(c), `accepted ${JSON.stringify(c)}`).toBe(false);
+    }
+
+    const good: unknown[] = [
+      { k: 'order', ids: [1, 2], x: 5, y: 6, targetId: -1, attackMove: true },
+      { k: 'stop', ids: [] },
+      { k: 'train', bid: 3, unit: 'drone' },
+      { k: 'place', defId: 'forge', tx: 4, ty: 5, builder: 9 },
+      { k: 'cancelQueue', bid: 2, index: 0, defId: 'drone' },
+      { k: 'pack', bid: 7 },
+    ];
+    for (const c of good) {
+      expect(isValidCommand(c), `rejected ${JSON.stringify(c)}`).toBe(true);
+    }
+  });
+
+  it('survives a malformed command reaching applyCommand anyway', () => {
+    const w = duo();
+    expect(() =>
+      applyCommand(w, 1, { k: 'order', ids: 17 } as unknown as Parameters<typeof applyCommand>[2]),
+    ).toThrow();
+    // ...which is exactly why isValidCommand gates the wire.
   });
 });

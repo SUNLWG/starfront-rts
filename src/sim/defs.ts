@@ -1392,3 +1392,7 @@ export const STARTING_LUMEN = 0;
 export const STARTING_WORKERS = 5;
 /** Ticks of construction work one worker contributes per tick. */
 export const BUILD_RATE_PER_WORKER = 1;
+
+export function isBuildingDef(defId: string): boolean {
+  return Object.prototype.hasOwnProperty.call(BUILDING_DEFS, defId);
+}
