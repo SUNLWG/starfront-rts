@@ -11,15 +11,13 @@ import type { MatchConfig, Slot, TeamPreset } from './sim/match';
 import type { FactionId } from './sim/types';
 import { EKind, MAX_PLAYERS, TICK_RATE } from './sim/types';
 import type { Entity, PlayerId } from './sim/types';
-import {
-  cancelConstruction,
-  cancelQueueItem,
-  canPlaceBuilding,
-  enqueueUnit,
-  placeBuilding,
-} from './sim/production';
+import { canEnqueueUnit, canPlaceBuilding } from './sim/production';
+import { applyCommand, nearestWorker } from './sim/commands';
+import type { GameCommand } from './sim/commands';
+import { CHECKSUM_INTERVAL, ChecksumLedger, worldChecksum } from './sim/checksum';
+import { LockstepNet, NET_BUFFER } from './net/lockstep';
+import type { MatchTransport } from './net/transport';
 import { stepWorld } from './sim/step';
-import { clearPath, setMoveTarget } from './sim/units';
 import type { World } from './sim/world';
 import { Camera } from './render/camera';
 import { Minimap } from './render/minimap';
@@ -94,11 +92,33 @@ class Game {
   /** Space-pause, kept separate so closing the menu doesn't unpause it. */
   private manualPause = false;
   readonly config: MatchConfig;
+  /** Lockstep input coordinator. Present even solo, so one code path runs. */
+  readonly net: LockstepNet;
+  private transport: MatchTransport | null = null;
+  private checksums = new ChecksumLedger();
+  private stalling = false;
+  private desyncReported = false;
 
-  constructor(config: MatchConfig) {
+  constructor(config: MatchConfig, transport: MatchTransport | null = null) {
     this.config = config;
+    this.transport = transport;
     PID = config.localPid;
     this.view.pid = config.localPid;
+
+    // Human slots are the ones whose input must travel; AI slots are
+    // reproduced locally from identical world state on every client.
+    const humans = activeSlots(config).filter((s) => s.kind === 'human').map((s) => s.id);
+    // Solo play needs no input delay, so commands land on the next tick and
+    // the game stays as responsive as it was before lockstep existed.
+    this.net = new LockstepNet(config.localPid, humans, humans.length > 1 ? NET_BUFFER : 0);
+    if (transport) {
+      transport.onFrame = (f) => this.net.receive(f);
+      transport.onChecksum = (tick, pid, sum) => this.checksums.record(tick, pid, sum);
+      transport.onDrop = (pid) => {
+        this.net.drop(pid);
+        this.world.notice(`${this.world.players[pid]?.name ?? `Player ${pid}`} left`, PID);
+      };
+    }
 
     this.world = createMatch({
       seed: config.seed,
@@ -130,8 +150,8 @@ class Game {
     this.hud = new Hud(this.world, PID, {
       onTrain: (b, u) => this.train(b, u),
       onBeginPlace: (defId) => this.beginPlace(defId),
-      onCancelQueue: (b, i) => cancelQueueItem(this.world, b, i),
-      onCancelSite: (s) => cancelConstruction(this.world, s),
+      onCancelQueue: (b, i) => this.submit({ k: 'cancelQueue', bid: b.id, index: i }),
+      onCancelSite: (s) => this.submit({ k: 'cancelSite', bid: s.id }),
       onStop: () => this.orderStop(),
       onHold: () => this.orderHold(),
       onAttackMove: () => this.armAttackMove(),
@@ -572,6 +592,18 @@ class Game {
     this.issueWorldOrder(wpt.x, wpt.y, target);
   }
 
+  /**
+   * Hands a command to the lockstep layer instead of touching the world.
+   *
+   * Nothing in the UI may mutate the simulation directly: a click has to land
+   * on the same tick on every client, so it is queued here and applied by the
+   * tick loop. Local-only feedback (sounds, the move ping) still happens
+   * immediately, because it is presentation and never feeds back into the sim.
+   */
+  private submit(cmd: GameCommand): void {
+    this.net.submit(cmd);
+  }
+
   private issueWorldOrder(wx: number, wy: number, target: Entity | null): void {
     const mine = this.selectedMine();
     if (mine.length === 0) return;
@@ -580,54 +612,22 @@ class Game {
     const units = mine.filter((e) => e.kind === EKind.Unit);
     const buildings = mine.filter((e) => e.kind === EKind.Building);
     if (units.length === 0 && buildings.length > 0) {
-      for (const b of buildings) {
-        b.rallyX = wx;
-        b.rallyY = wy;
-      }
+      this.submit({ k: 'rally', ids: buildings.map((b) => b.id), x: wx, y: wy });
       this.ping(wx, wy, false);
       return;
     }
 
-    const hostile = !!target && target.owner !== 0 && target.owner !== PID;
+    const hostile = !!target && this.world.isHostile(PID, target.owner);
     this.ping(wx, wy, hostile);
 
-    for (const e of units) {
-      const def = unitDef(e.defId);
-
-      if (hostile && target) {
-        e.order.kind = 'attack';
-        e.order.targetId = target.id;
-        clearPath(e);
-        continue;
-      }
-
-      if (target && target.kind === EKind.Resource && def.worker) {
-        e.order.kind = 'harvest';
-        e.order.targetId = target.id;
-        e.nodeId = target.id;
-        clearPath(e);
-        continue;
-      }
-
-      if (target && target.owner === PID && target.kind === EKind.Building) {
-        if (def.worker && target.underConstruction) {
-          e.order.kind = 'build';
-          e.order.targetId = target.id;
-          setMoveTarget(this.world, e, target.x, target.y);
-          continue;
-        }
-        if (def.worker && e.cargo > 0 && buildingDef(target.defId).dropOff) {
-          e.order.kind = 'returnCargo';
-          e.depotId = target.id;
-          clearPath(e);
-          continue;
-        }
-      }
-
-      e.order.kind = this.attackMoveArmed ? 'attackMove' : 'move';
-      e.order.targetId = -1;
-      setMoveTarget(this.world, e, wx, wy);
-    }
+    this.submit({
+      k: 'order',
+      ids: units.map((e) => e.id),
+      x: wx,
+      y: wy,
+      targetId: target ? target.id : -1,
+      attackMove: this.attackMoveArmed,
+    });
     this.attackMoveArmed = false;
   }
 
@@ -639,31 +639,27 @@ class Game {
   }
 
   private orderStop(): void {
-    for (const e of this.selectedMine()) {
-      if (e.kind !== EKind.Unit) continue;
-      e.order.kind = 'idle';
-      e.order.targetId = -1;
-      clearPath(e);
-    }
+    const ids = this.selectedMine().filter((e) => e.kind === EKind.Unit).map((e) => e.id);
+    if (ids.length) this.submit({ k: 'stop', ids });
   }
 
   private orderHold(): void {
-    for (const e of this.selectedMine()) {
-      if (e.kind !== EKind.Unit) continue;
-      e.order.kind = 'hold';
-      e.order.targetId = -1;
-      clearPath(e);
-    }
+    const ids = this.selectedMine().filter((e) => e.kind === EKind.Unit).map((e) => e.id);
+    if (ids.length) this.submit({ k: 'hold', ids });
   }
 
   private train(building: Entity, unitId: string): void {
-    const r = enqueueUnit(this.world, building, unitId);
-    if (r.ok) {
-      this.audio.play('select');
-    } else if (r.reason) {
+    // Affordability is re-checked when the command lands, but checking here
+    // too keeps the "can't afford that" click feeling instant rather than
+    // silently doing nothing for a few ticks.
+    const preview = canEnqueueUnit(this.world, building, unitId);
+    if (!preview.ok) {
       this.audio.play('denied');
-      this.world.notice(r.reason, PID);
+      if (preview.reason) this.world.notice(preview.reason, PID);
+      return;
     }
+    this.audio.play('select');
+    this.submit({ k: 'train', bid: building.id, unit: unitId });
   }
 
   private beginPlace(defId: string): void {
@@ -685,6 +681,8 @@ class Game {
       this.view.placing = null;
       return;
     }
+    // Explored-ground is a local rule: it depends on this player's fog, which
+    // no other client shares, so it is checked here and never in the command.
     const check = canPlaceBuilding(
       this.world,
       PID,
@@ -698,20 +696,20 @@ class Game {
       this.world.notice(check.reason ?? 'Cannot build there', PID);
       return;
     }
+    // Send the closest worker; the rest keep mining. The choice is made here
+    // and travels in the command, because picking it independently on each
+    // client would iterate a Set whose order is not shared.
+    const builder = nearestWorker(workers, this.view.placeTileX, this.view.placeTileY);
+    if (!builder) return;
+
     this.audio.play('place');
-    // Send the closest worker; the rest keep mining.
-    let builder = workers[0];
-    let bestD = Infinity;
-    const cx = this.view.placeTileX * TILE;
-    const cy = this.view.placeTileY * TILE;
-    for (const wkr of workers) {
-      const d = dist(wkr.x, wkr.y, cx, cy);
-      if (d < bestD) {
-        bestD = d;
-        builder = wkr;
-      }
-    }
-    placeBuilding(this.world, PID, defId, this.view.placeTileX, this.view.placeTileY, [builder], true);
+    this.submit({
+      k: 'place',
+      defId,
+      tx: this.view.placeTileX,
+      ty: this.view.placeTileY,
+      builder: builder.id,
+    });
     this.view.placing = null;
   }
 
@@ -791,6 +789,66 @@ class Game {
     document.getElementById('menu')?.classList.remove('hidden');
   }
 
+  /**
+   * Advances the simulation by exactly one tick, or refuses.
+   *
+   * This is the lockstep gate. The local player's input for tick T+buffer is
+   * sealed first, then T may only run once every live player's input for T is
+   * in hand. Returning false means someone is lagging and the whole match
+   * waits — that is the trade lockstep makes: perfectly identical worlds, at
+   * the speed of the slowest connection.
+   */
+  private advanceOneTick(): boolean {
+    const t = this.world.tick;
+    const frame = this.net.commit(t);
+    // Sent every tick, even when empty — an empty frame is how the other
+    // clients learn they are allowed to advance.
+    this.transport?.sendFrame(frame);
+    if (!this.net.canAdvance(t)) return false;
+
+    // Commands are applied before the tick they belong to, in player order,
+    // so every client performs them in the same sequence.
+    for (const input of this.net.drain(t)) {
+      for (const cmd of input.cmds) applyCommand(this.world, input.pid, cmd);
+    }
+
+    stepWorld(this.world, this.ais);
+    this.verifyChecksum();
+    return true;
+  }
+
+  /**
+   * Compares world hashes with the other clients at a fixed interval.
+   *
+   * Without this a divergence is invisible — both players keep playing their
+   * own private version of the match and only notice when the results stop
+   * making sense.
+   */
+  private verifyChecksum(): void {
+    if (this.net.isSolo) return;
+    if (this.world.tick % CHECKSUM_INTERVAL !== 0) return;
+    const sum = worldChecksum(this.world);
+    this.transport?.broadcastChecksum(this.world.tick, sum);
+    const verdict = this.checksums.record(this.world.tick, PID, sum);
+    if (verdict.desynced && !this.desyncReported) {
+      this.desyncReported = true;
+      this.world.notice('Desync detected — the match is out of sync', PID);
+      this.audio.play('alert');
+    }
+  }
+
+  private updateStallNotice(stalled: boolean): void {
+    if (stalled === this.stalling) return;
+    this.stalling = stalled;
+    if (stalled) {
+      const who = this.net
+        .waitingOn(this.world.tick)
+        .map((p) => this.world.players[p]?.name ?? `Player ${p}`)
+        .join(', ');
+      if (who) this.world.notice(`Waiting for ${who}…`, PID);
+    }
+  }
+
   private frame = (now: number): void => {
     if (!this.running) return;
     const dtMs = Math.min(120, now - this.lastFrame);
@@ -802,13 +860,22 @@ class Game {
       this.accumulator += dtMs;
       // Cap catch-up so a background tab does not stall on resume.
       let steps = 0;
+      let stalled = false;
       while (this.accumulator >= TICK_MS && steps < 5) {
-        stepWorld(this.world, this.ais);
+        if (!this.advanceOneTick()) {
+          stalled = true;
+          break;
+        }
         this.accumulator -= TICK_MS;
         steps++;
         this.view.pingAge++;
       }
-      if (steps === 5) this.accumulator = 0;
+      // A stall means a peer's input has not arrived. Hold the clock where it
+      // is rather than letting the accumulator pile up, or the moment their
+      // frame lands we would fast-forward through several ticks at once.
+      if (stalled) this.accumulator = Math.min(this.accumulator, TICK_MS);
+      else if (steps === 5) this.accumulator = 0;
+      this.updateStallNotice(stalled);
     }
 
     // Drop dead entities from the selection.

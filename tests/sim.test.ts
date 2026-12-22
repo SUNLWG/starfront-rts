@@ -10,6 +10,10 @@ import { EKind } from '../src/sim/types';
 import type { FactionId, PlayerId } from '../src/sim/types';
 import { canPlaceBuilding, enqueueUnit } from '../src/sim/production';
 import { isVisible } from '../src/sim/fog';
+import { applyCommand } from '../src/sim/commands';
+import type { GameCommand } from '../src/sim/commands';
+import { ChecksumLedger, worldChecksum } from '../src/sim/checksum';
+import { LockstepNet } from '../src/net/lockstep';
 import { BUILDING_DEFS, FACTIONS, FACTION_IDS, UNIT_DEFS, buildingDef, opposingFaction, unitDef } from '../src/sim/defs';
 
 /** Two players on opposing teams — the shape most of these tests assume. */
@@ -597,5 +601,140 @@ describe('hotkeys', () => {
         expect(buildingDef(id).faction).toBe(faction.id);
       }
     }
+  });
+});
+
+describe('lockstep', () => {
+  const roster = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: (i + 1) as PlayerId,
+      faction: FACTION_IDS[i % FACTION_IDS.length],
+      team: i + 1,
+      isAI: false,
+    }));
+
+  it('orders commands by player id, not arrival order', () => {
+    const a = new LockstepNet(1, [1, 2, 3], 0);
+    a.receive({ tick: 0, pid: 3, cmds: [{ k: 'stop', ids: [30] }] });
+    a.receive({ tick: 0, pid: 2, cmds: [{ k: 'stop', ids: [20] }] });
+    a.submit({ k: 'stop', ids: [10] });
+    a.commit(0);
+    expect(a.drain(0).map((f) => f.pid)).toEqual([1, 2, 3]);
+  });
+
+  it('refuses to advance until every player has reported', () => {
+    const net = new LockstepNet(1, [1, 2], 0);
+    net.commit(0);
+    expect(net.canAdvance(0)).toBe(false);
+    expect(net.waitingOn(0)).toEqual([2]);
+    net.receive({ tick: 0, pid: 2, cmds: [] });
+    expect(net.canAdvance(0)).toBe(true);
+    expect(net.waitingOn(0)).toEqual([]);
+  });
+
+  it('stops waiting on a dropped player', () => {
+    const net = new LockstepNet(1, [1, 2], 0);
+    net.commit(0);
+    expect(net.canAdvance(0)).toBe(false);
+    net.drop(2);
+    expect(net.canAdvance(0)).toBe(true);
+  });
+
+  it('ignores a duplicate frame for a tick it already has', () => {
+    const net = new LockstepNet(1, [1, 2], 0);
+    net.receive({ tick: 5, pid: 2, cmds: [{ k: 'stop', ids: [1] }] });
+    net.receive({ tick: 5, pid: 2, cmds: [{ k: 'stop', ids: [999] }] });
+    const drained = net.drain(5);
+    expect(drained[0].cmds).toEqual([{ k: 'stop', ids: [1] }]);
+  });
+
+  /**
+   * The test the whole design exists for: two independent Worlds fed the same
+   * commands on the same ticks must stay bit-identical. This is what would
+   * actually break if a command mutated the world outside the tick loop, or if
+   * command ordering were not pinned.
+   */
+  it('keeps two clients identical given the same command stream', () => {
+    const build = () => createMatch({ seed: 24680, players: roster(3) });
+    const w1 = build();
+    const w2 = build();
+
+    // A scripted match: who issues what, on which tick.
+    const script: Array<{ tick: number; pid: PlayerId; cmd: GameCommand }> = [];
+    for (const w of [w1]) {
+      for (const pid of w.playerIds) {
+        const hq = w.entities.find((e) => e.owner === pid && e.kind === EKind.Building)!;
+        const workers = w.entities.filter(
+          (e) => e.owner === pid && e.kind === EKind.Unit,
+        );
+        script.push({ tick: 10, pid, cmd: { k: 'train', bid: hq.id, unit: FACTIONS[w.players[pid].faction].worker } });
+        script.push({ tick: 25, pid, cmd: { k: 'stop', ids: workers.map((u) => u.id) } });
+        script.push({
+          tick: 40,
+          pid,
+          cmd: { k: 'order', ids: workers.map((u) => u.id), x: hq.x + 200, y: hq.y + 160, targetId: -1, attackMove: true },
+        });
+        script.push({ tick: 70, pid, cmd: { k: 'rally', ids: [hq.id], x: hq.x - 120, y: hq.y } });
+      }
+    }
+
+    const run = (w: typeof w1) => {
+      for (let t = 0; t < 400; t++) {
+        for (const s of script) {
+          if (s.tick === t) applyCommand(w, s.pid, s.cmd);
+        }
+        stepWorld(w, []);
+      }
+      return worldChecksum(w);
+    };
+
+    expect(run(w1)).toBe(run(w2));
+  });
+
+  it('rejects a command for units the sender does not own', () => {
+    const w = createMatch({ seed: 99, players: roster(2) });
+    const victim = w.entities.find((e) => e.owner === 2 && e.kind === EKind.Unit)!;
+    const before = { ...victim.order };
+    // Player 1 tries to order player 2's unit around.
+    const r = applyCommand(w, 1, {
+      k: 'order', ids: [victim.id], x: 0, y: 0, targetId: -1, attackMove: false,
+    });
+    expect(r.ok).toBe(false);
+    expect(victim.order.kind).toBe(before.kind);
+  });
+
+  it('rejects training at a building the sender does not own', () => {
+    const w = createMatch({ seed: 99, players: roster(2) });
+    const theirHq = w.entities.find((e) => e.owner === 2 && e.kind === EKind.Building)!;
+    const scrapBefore = w.players[2].scrap;
+    const r = applyCommand(w, 1, { k: 'train', bid: theirHq.id, unit: 'drone' });
+    expect(r.ok).toBe(false);
+    expect(w.players[2].scrap).toBe(scrapBefore);
+    expect(theirHq.queue.length).toBe(0);
+  });
+
+  it('survives commands naming entities that no longer exist', () => {
+    const w = createMatch({ seed: 99, players: roster(2) });
+    expect(() =>
+      applyCommand(w, 1, { k: 'order', ids: [999999], x: 10, y: 10, targetId: 888888, attackMove: false }),
+    ).not.toThrow();
+    expect(() => applyCommand(w, 1, { k: 'cancelQueue', bid: 777777, index: 3 })).not.toThrow();
+  });
+
+  it('notices when two worlds diverge', () => {
+    const w1 = createMatch({ seed: 135, players: roster(2) });
+    const w2 = createMatch({ seed: 135, players: roster(2) });
+    for (let i = 0; i < 60; i++) { stepWorld(w1, []); stepWorld(w2, []); }
+    expect(worldChecksum(w1)).toBe(worldChecksum(w2));
+
+    // Nudge one world by a single hitpoint and the hashes must part ways.
+    w2.entities.find((e) => e.owner === 1 && e.kind === EKind.Unit)!.hp -= 1;
+    expect(worldChecksum(w1)).not.toBe(worldChecksum(w2));
+
+    const ledger = new ChecksumLedger();
+    ledger.record(60, 1, worldChecksum(w1));
+    const v = ledger.record(60, 2, worldChecksum(w2));
+    expect(v.desynced).toBe(true);
+    expect(ledger.firstBadTick).toBe(60);
   });
 });

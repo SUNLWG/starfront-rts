@@ -1,79 +1,135 @@
+import type { GameCommand } from '../sim/commands';
+import type { PlayerId } from '../sim/types';
+
 /**
- * Lockstep coordinator for deterministic RTS multiplayer.
+ * Lockstep coordinator for deterministic multiplayer.
  *
- * Both clients advance tick T only once they have both players' input for T.
- * Local orders are tagged BUFFER ticks ahead so the peer always has them in
- * time. At 30 Hz with BUFFER=4, this allows ~133 ms of round-trip latency
- * before any stall occurs.
+ * Nobody sends world state. Every client runs the same simulation and
+ * exchanges only the commands players issue, so a tick can advance once every
+ * human's input for that tick has arrived. Local commands are stamped BUFFER
+ * ticks into the future, which is what gives the network time to deliver them
+ * before anyone needs them.
+ *
+ * At 30 Hz with BUFFER = 4 that is ~133 ms of latency absorbed before anyone
+ * stalls. AI players are not represented here at all: every client runs the
+ * same AI code over the same world state, so their decisions are reproduced
+ * rather than transmitted.
  */
-
 export const NET_BUFFER = 4;
-
-export interface NetOrder {
-  kind: string;
-  [key: string]: unknown;
-}
 
 export interface InputFrame {
   tick: number;
-  pid: number;
-  orders: NetOrder[];
+  pid: PlayerId;
+  cmds: GameCommand[];
+}
+
+/** What a tick's worth of input looks like once every player has reported. */
+export interface TickInput {
+  pid: PlayerId;
+  cmds: GameCommand[];
 }
 
 export class LockstepNet {
-  readonly localPid: number;
-  readonly remotePid: number;
+  readonly localPid: PlayerId;
+  /** Every human-controlled slot, including this one, ascending. */
+  readonly humanPids: PlayerId[];
+  /** Ticks of input delay. Zero in single player, where there is no wire. */
+  readonly buffer: number;
 
-  private pendingLocal: NetOrder[] = [];
-  /** local frames[futureT] = orders to apply at futureT */
-  private localFrames = new Map<number, NetOrder[]>();
-  /** remote frames as they arrive */
-  private remoteFrames = new Map<number, NetOrder[]>();
+  private pending: GameCommand[] = [];
+  /** frames[tick][pid] = that player's commands for that tick. */
+  private frames = new Map<number, Map<PlayerId, GameCommand[]>>();
+  /** Players who have dropped; they stop being required to advance a tick. */
+  private readonly dropped = new Set<PlayerId>();
 
-  constructor(localPid: number, remotePid: number) {
+  constructor(localPid: PlayerId, humanPids: PlayerId[], buffer = NET_BUFFER) {
     this.localPid = localPid;
-    this.remotePid = remotePid;
+    this.humanPids = [...humanPids].sort((a, b) => a - b);
+    this.buffer = buffer;
   }
 
-  /** Queue a local order to be committed on the next tick advance. */
-  queue(order: NetOrder): void {
-    this.pendingLocal.push(order);
+  /** True when this client is the only human — no waiting, no buffering. */
+  get isSolo(): boolean {
+    return this.humanPids.length <= 1;
+  }
+
+  /** Queues a local command for the next tick commit. */
+  submit(cmd: GameCommand): void {
+    this.pending.push(cmd);
   }
 
   /**
-   * Called once per tick (before simulating tick `currentTick`).
-   * Commits pending local orders to `currentTick + BUFFER` and returns a
-   * frame to send to the peer.
+   * Seals this client's input for `currentTick + buffer` and returns the frame
+   * to broadcast. Must be called once per tick, even with nothing to send —
+   * an empty frame is how the other clients learn they may advance.
    */
-  commitLocalTick(currentTick: number): InputFrame {
-    const targetTick = currentTick + NET_BUFFER;
-    const orders = [...this.pendingLocal];
-    this.pendingLocal = [];
-    this.localFrames.set(targetTick, orders);
-    return { tick: targetTick, pid: this.localPid, orders };
+  commit(currentTick: number): InputFrame {
+    const tick = currentTick + this.buffer;
+    const cmds = this.pending;
+    this.pending = [];
+    this.store(tick, this.localPid, cmds);
+    return { tick, pid: this.localPid, cmds };
   }
 
-  /** Store an arriving remote frame. */
-  receiveRemote(frame: InputFrame): void {
-    this.remoteFrames.set(frame.tick, frame.orders);
+  /** Records a frame that arrived from another client. */
+  receive(frame: InputFrame): void {
+    if (frame.pid === this.localPid) return;
+    this.store(frame.tick, frame.pid, frame.cmds);
   }
 
-  /** Whether we have enough info to simulate tick `t`. */
-  canAdvance(t: number): boolean {
-    return this.localFrames.has(t) && this.remoteFrames.has(t);
+  private store(tick: number, pid: PlayerId, cmds: GameCommand[]): void {
+    let byPid = this.frames.get(tick);
+    if (!byPid) {
+      byPid = new Map();
+      this.frames.set(tick, byPid);
+    }
+    // First frame wins. A duplicate for the same (tick, pid) would otherwise
+    // let a resend change history after the fact.
+    if (!byPid.has(pid)) byPid.set(pid, cmds);
   }
 
-  /** Drain local orders for tick `t`. */
-  drainLocal(t: number): NetOrder[] {
-    const o = this.localFrames.get(t) ?? [];
-    this.localFrames.delete(t);
-    return o;
+  /** A player who has disconnected no longer blocks the simulation. */
+  drop(pid: PlayerId): void {
+    this.dropped.add(pid);
   }
 
-  /** Drain remote orders for tick `t`. */
-  drainRemote(t: number): NetOrder[] {
-    const o = this.remoteFrames.get(t) ?? [];
-    this.remoteFrames.delete(t);
-    return o;
+  /** Whether every player still in the match has reported for `tick`. */
+  canAdvance(tick: number): boolean {
+    const byPid = this.frames.get(tick);
+    for (const pid of this.humanPids) {
+      if (this.dropped.has(pid)) continue;
+      if (!byPid?.has(pid)) return false;
+    }
+    return true;
+  }
+
+  /** Which players are holding the simulation up — for the stall notice. */
+  waitingOn(tick: number): PlayerId[] {
+    const byPid = this.frames.get(tick);
+    return this.humanPids.filter((p) => !this.dropped.has(p) && !byPid?.has(p));
+  }
+
+  /**
+   * Takes the input for `tick`, ordered by player id.
+   *
+   * The ordering is the whole point: two commands landing on the same tick
+   * must be applied in the same sequence everywhere, or the two worlds drift
+   * apart. Player id is stable and known to all clients, so it is the tiebreak.
+   */
+  drain(tick: number): TickInput[] {
+    const byPid = this.frames.get(tick);
+    this.frames.delete(tick);
+    if (!byPid) return [];
+    const out: TickInput[] = [];
+    for (const pid of this.humanPids) {
+      const cmds = byPid.get(pid);
+      if (cmds && cmds.length > 0) out.push({ pid, cmds });
+    }
+    return out;
+  }
+
+  /** Frames held for ticks already simulated — a leak check for long matches. */
+  get bufferedTicks(): number {
+    return this.frames.size;
   }
 }

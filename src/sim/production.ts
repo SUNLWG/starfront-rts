@@ -14,7 +14,24 @@ export interface CommandResult {
  * Queues a unit at a structure. Cost is taken immediately; cancelling the
  * queue entry refunds it in full.
  */
-export function enqueueUnit(w: World, building: Entity, unitId: string): CommandResult {
+/**
+ * The validity half of `enqueueUnit`, with no side effects.
+ *
+ * The UI calls this to decide whether a click should feel accepted, which it
+ * must do immediately — but under lockstep the real enqueue happens several
+ * ticks later, on every client at once. Keeping the rules in one place stops
+ * the preview and the authoritative check from drifting apart.
+ */
+export function canEnqueueUnit(w: World, building: Entity, unitId: string): CommandResult {
+  return enqueueUnit(w, building, unitId, true);
+}
+
+export function enqueueUnit(
+  w: World,
+  building: Entity,
+  unitId: string,
+  checkOnly = false,
+): CommandResult {
   if (building.owner === 0) return { ok: false, reason: 'Not yours' };
   if (building.underConstruction) return { ok: false, reason: 'Still building' };
 
@@ -42,6 +59,8 @@ export function enqueueUnit(w: World, building: Entity, unitId: string): Command
   if (!w.canAfford(building.owner, udef.costScrap, udef.costLumen)) {
     return { ok: false, reason: 'Not enough resources' };
   }
+
+  if (checkOnly) return { ok: true };
 
   w.pay(building.owner, udef.costScrap, udef.costLumen);
   building.queue.push({ defId: unitId, remaining: udef.buildTime, total: udef.buildTime });
