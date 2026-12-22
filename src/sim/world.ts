@@ -31,6 +31,13 @@ import type {
   ResourceKind,
 } from './types';
 
+/**
+ * Above this many live effects, new floating damage numbers are dropped.
+ * Explosions and hit sparks still spawn — they carry more information per
+ * pixel than a stream of two-digit numbers.
+ */
+const DMG_TEXT_BUDGET = 150;
+
 export interface PlayerSetup {
   id: PlayerId;
   faction: FactionId;
@@ -389,16 +396,21 @@ export class World {
     const techBonus = target.owner !== 0 ? this.players[target.owner].techArmor : 0;
     const dealt = Math.max(1, amount - baseArmor - techBonus);
     target.hp -= dealt;
-    this.effects.push({
-      kind: 'dmg',
-      x: target.x,
-      y: target.y - target.radius - 2,
-      age: 0,
-      life: 22,
-      size: dealt,
-      color: dealt >= 25 ? '#ff9966' : dealt >= 12 ? '#ffdd77' : '#ffffff',
-      label: String(dealt),
-    });
+    // Floating combat text is the most numerous effect by far, so it yields
+    // first when a big battle fills the queue. The check is on simulation
+    // state, so every client drops the same ones.
+    if (this.effects.length < DMG_TEXT_BUDGET) {
+      this.effects.push({
+        kind: 'dmg',
+        x: target.x,
+        y: target.y - target.radius - 2,
+        age: 0,
+        life: 18,
+        size: dealt,
+        color: dealt >= 25 ? '#ff9966' : dealt >= 12 ? '#ffdd77' : '#ffffff',
+        label: String(dealt),
+      });
+    }
     if (target.hp <= 0) this.kill(target);
   }
 

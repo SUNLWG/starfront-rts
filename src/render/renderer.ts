@@ -8,9 +8,9 @@ import {
   SCRAP_EDGE,
   paletteFor,
 } from '../sim/colors';
-import { FOG_EXPLORED, FOG_UNSEEN, FOG_VISIBLE } from '../sim/fog';
+import { FOG_EXPLORED, FOG_INTERVAL, FOG_UNSEEN, FOG_VISIBLE } from '../sim/fog';
 import { EKind } from '../sim/types';
-import type { Entity, PlayerId } from '../sim/types';
+import type { Effect, Entity, PlayerId } from '../sim/types';
 import type { World } from '../sim/world';
 import { Camera } from './camera';
 import {
@@ -19,6 +19,19 @@ import {
   drawUnitShape,
   lookForRole,
 } from './shapes';
+
+/** Font per damage tier, pre-built so the strings are never re-concatenated. */
+const DMG_FONTS = ['bold 9px monospace', 'bold 11px monospace', 'bold 14px monospace'];
+
+/** How an entity relates to the player whose screen this is. */
+type Relation = 'own' | 'ally' | 'enemy';
+
+/** Health bar fill at [healthy, hurt, critical] for each relation. */
+const HEALTH_TONES: Record<Relation, [string, string, string]> = {
+  own: ['#3ad47c', '#e8c43a', '#e04a4a'],
+  ally: ['#e0d44a', '#e8b03a', '#e04a4a'],
+  enemy: ['#e05543', '#e08a3a', '#c43030'],
+};
 
 export interface ViewState {
   pid: PlayerId;
@@ -258,6 +271,10 @@ export class Renderer {
   /** Screen shake state. */
   private shake = 0;
   private shakeTickSeen = -1;
+  /** Fog is re-rasterised only when the simulation recomputes visibility. */
+  private fogKey = -1;
+  /** Reused per-frame buckets for batched damage text; never reallocated. */
+  private dmgBuckets: Effect[][] = [[], [], []];
 
   constructor(private world: World, seed: number) {
     this.terrain = buildTerrainCanvas(world.grid, seed);
@@ -306,7 +323,17 @@ export class Renderer {
     ctx.translate(-cam.x, -cam.y);
 
     const b = cam.bounds(TILE * 2);
-    ctx.drawImage(this.terrain, 0, 0);
+
+    // Blit only the visible slice of the terrain. On an eight-player map the
+    // full canvas is ~3500px square; handing the whole thing over every frame
+    // makes the compositor do work that is immediately clipped away.
+    const vx0 = Math.max(0, Math.floor(b.x0));
+    const vy0 = Math.max(0, Math.floor(b.y0));
+    const vx1 = Math.min(w.grid.worldW, Math.ceil(b.x1));
+    const vy1 = Math.min(w.grid.worldH, Math.ceil(b.y1));
+    const vw = Math.max(1, vx1 - vx0);
+    const vh = Math.max(1, vy1 - vy0);
+    ctx.drawImage(this.terrain, vx0, vy0, vw, vh, vx0, vy0, vw, vh);
 
     const fog = w.players[view.pid].fog;
     const gw = w.grid.w;
@@ -359,13 +386,16 @@ export class Renderer {
     }
 
     // --- units ---
+    // Zoomed out, per-unit flourishes cost more than they communicate, so
+    // shadows and ground rings drop out below this threshold.
+    const detail = cam.zoom > 0.62;
     for (const e of w.entities) {
       if (!e.alive || e.kind !== EKind.Unit) continue;
       if (e.x < b.x0 || e.x > b.x1 || e.y < b.y0 || e.y > b.y1) continue;
       if (e.owner !== view.pid) {
         if (fog[worldToTile(e.y) * gw + worldToTile(e.x)] !== FOG_VISIBLE) continue;
       }
-      this.drawUnit(ctx, e, view, alpha);
+      this.drawUnit(ctx, e, view, alpha, detail);
     }
 
     // --- projectiles (trail + glowing tip) ---
@@ -436,15 +466,10 @@ export class Renderer {
         ctx.fillRect(fx.x - hs * 0.22, hy - hs * 0.7, hs * 0.44, hs * 1.4);
         ctx.fillRect(fx.x - hs * 0.7, hy - hs * 0.22, hs * 1.4, hs * 0.44);
       } else if (fx.kind === 'dmg') {
-        // Floating damage number that rises and fades.
-        const dy = fx.y - t * 18;
-        ctx.globalAlpha = t < 0.25 ? t / 0.25 : Math.pow(1 - t, 1.5);
-        const fontSize = Math.max(8, Math.min(14, 8 + fx.size * 0.22));
-        ctx.font = `bold ${fontSize}px monospace`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = fx.color;
-        ctx.fillText(fx.label ?? String(Math.round(fx.size)), fx.x, dy);
+        // Drawn in a batched pass below — setting ctx.font is expensive and
+        // these are by far the most numerous effect in a fight.
+        ctx.restore();
+        continue;
       } else if (fx.kind === 'hit' || fx.kind === 'spark') {
         // Bright core flash + fading halo
         const tEase = 1 - (1 - t) * (1 - t); // ease-out
@@ -487,6 +512,9 @@ export class Renderer {
       ctx.restore();
     }
 
+    // --- floating damage numbers (batched) ---
+    this.drawDamageNumbers(ctx, fog, gw, b);
+
     // --- move / attack ping ---
     if (view.pingAge < 26) {
       const t = view.pingAge / 26;
@@ -500,7 +528,7 @@ export class Renderer {
       ctx.restore();
     }
 
-    this.drawFog(ctx, view.pid);
+    this.drawFog(ctx, view.pid, b);
     ctx.restore();
 
     // --- selection rectangle, in screen space ---
@@ -517,6 +545,48 @@ export class Renderer {
       ctx.strokeRect(x, y, dw, dh);
       ctx.restore();
     }
+  }
+
+  /**
+   * Floating damage numbers, grouped by font size so `ctx.font` is assigned a
+   * handful of times a frame rather than once per number. Assigning the font
+   * forces a text-style reparse, which dominates the cost of drawing these.
+   */
+  private drawDamageNumbers(
+    ctx: CanvasRenderingContext2D,
+    fog: Uint8Array,
+    gw: number,
+    b: { x0: number; y0: number; x1: number; y1: number },
+  ): void {
+    const w = this.world;
+    const buckets = this.dmgBuckets;
+    for (const list of buckets) list.length = 0;
+
+    for (const fx of w.effects) {
+      if (fx.kind !== 'dmg') continue;
+      if (fx.age >= fx.life) continue;
+      if (fx.x < b.x0 || fx.x > b.x1 || fx.y < b.y0 || fx.y > b.y1) continue;
+      if (fog[worldToTile(fx.y) * gw + worldToTile(fx.x)] !== FOG_VISIBLE) continue;
+      // Three size tiers: chip damage, solid hit, heavy hit.
+      const tier = fx.size >= 25 ? 2 : fx.size >= 12 ? 1 : 0;
+      buckets[tier].push(fx);
+    }
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let tier = 0; tier < buckets.length; tier++) {
+      const list = buckets[tier];
+      if (list.length === 0) continue;
+      ctx.font = DMG_FONTS[tier];
+      for (const fx of list) {
+        const t = fx.age / fx.life;
+        ctx.globalAlpha = t < 0.25 ? t / 0.25 : (1 - t) * (1 - t);
+        ctx.fillStyle = fx.color;
+        ctx.fillText(fx.label ?? String(fx.size), fx.x, fx.y - t * 18);
+      }
+    }
+    ctx.restore();
   }
 
   private drawBuilding(
@@ -566,7 +636,14 @@ export class Renderer {
 
     const damaged = e.hp < e.maxHp;
     if (damaged || view.selection.has(e.id)) {
-      this.healthBar(ctx, e.x, e.y - h / 2 - 8, w * 0.9, e.hp / e.maxHp, e.owner);
+      this.healthBar(
+        ctx,
+        e.x,
+        e.y - h / 2 - 8,
+        w * 0.9,
+        e.hp / e.maxHp,
+        this.relationOf(view.pid, e.owner),
+      );
     }
     if (e.underConstruction) {
       this.progressBar(ctx, e.x, e.y + h / 2 + 5, w * 0.9, e.buildProgress);
@@ -578,6 +655,7 @@ export class Renderer {
     e: Entity,
     view: ViewState,
     alpha: number,
+    detail: boolean,
   ): void {
     const def = unitDef(e.defId);
     const pal = paletteFor(e.owner);
@@ -641,14 +719,26 @@ export class Renderer {
       ctx.restore();
     }
 
-    // Soft contact shadow lifts units off the terrain.
-    ctx.save();
-    ctx.globalAlpha = 0.32;
-    ctx.fillStyle = '#000';
-    ctx.beginPath();
-    ctx.ellipse(x, y + def.radius * 0.52, def.radius * 1.0, def.radius * 0.42, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    if (detail) {
+      // Soft contact shadow lifts units off the terrain.
+      ctx.save();
+      ctx.globalAlpha = 0.32;
+      ctx.fillStyle = '#000';
+      ctx.beginPath();
+      ctx.ellipse(x, y + def.radius * 0.52, def.radius, def.radius * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Player-colour ground ring. With eight players on one map the silhouette
+      // alone is not enough to tell armies apart; a flat colour disc under the
+      // unit reads instantly, even in a crowd.
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = pal.body;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(x, y + def.radius * 0.5, def.radius * 0.82, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.save();
     ctx.translate(x, y);
@@ -667,55 +757,55 @@ export class Renderer {
     }
 
     if (e.hp < e.maxHp || view.selection.has(e.id)) {
-      this.healthBar(ctx, x, y - def.radius - 7, def.radius * 2.2, e.hp / e.maxHp, e.owner);
+      this.healthBar(
+        ctx,
+        x,
+        y - def.radius - 7,
+        def.radius * 2.2,
+        e.hp / e.maxHp,
+        this.relationOf(view.pid, e.owner),
+      );
     }
   }
 
+  /** Own / allied / enemy, the three tints health bars are drawn in. */
+  private relationOf(viewer: PlayerId, owner: number): Relation {
+    if (owner === viewer) return 'own';
+    if (owner !== 0 && this.world.areAllied(viewer, owner as PlayerId)) return 'ally';
+    return 'enemy';
+  }
+
+  /**
+   * Health bars follow the usual RTS reading: your units green, teammates
+   * yellow, everyone else red, darkening as they take damage. Drawn with flat
+   * fills — a gradient per unit per frame is one of the most expensive things
+   * you can do in a crowd, and at this size it is indistinguishable.
+   */
   private healthBar(
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,
     width: number,
     frac: number,
-    owner: number,
+    relation: Relation,
   ): void {
     const bh = 4.5;
     const f = Math.max(0, Math.min(1, frac));
     const bx = x - width / 2;
     ctx.save();
-    // Shadow
+    // Shadow + background track, as plain rects.
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.beginPath();
-    ctx.roundRect(bx - 1.5, y - 1.5, width + 3, bh + 3, 2);
-    ctx.fill();
-    // Background track
+    ctx.fillRect(bx - 1.5, y - 1.5, width + 3, bh + 3);
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    ctx.beginPath();
-    ctx.roundRect(bx, y, width, bh, 1.5);
-    ctx.fill();
-    // Filled portion with gradient
+    ctx.fillRect(bx, y, width, bh);
+
     if (f > 0) {
-      let lo: string, hi: string;
-      if (f > 0.6) {
-        lo = owner === 2 ? '#d94a3a' : '#28c46e';
-        hi = owner === 2 ? '#f06250' : '#6df5a2';
-      } else if (f > 0.3) {
-        lo = '#c8960a'; hi = '#f5d44a';
-      } else {
-        lo = '#b82020'; hi = '#f06060';
-      }
-      const grad = ctx.createLinearGradient(bx, y, bx + width * f, y + bh);
-      grad.addColorStop(0, lo);
-      grad.addColorStop(1, hi);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.roundRect(bx, y, width * f, bh, f >= 1 ? 1.5 : [1.5, 0.5, 0.5, 1.5]);
-      ctx.fill();
-      // Shine highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.beginPath();
-      ctx.roundRect(bx + 1, y + 0.5, (width * f - 2) * 0.9, bh * 0.42, 1);
-      ctx.fill();
+      const tones = HEALTH_TONES[relation];
+      ctx.fillStyle = f > 0.6 ? tones[0] : f > 0.3 ? tones[1] : tones[2];
+      ctx.fillRect(bx, y, width * f, bh);
+      // Single flat highlight stripe instead of a gradient.
+      ctx.fillStyle = 'rgba(255,255,255,0.2)';
+      ctx.fillRect(bx, y, width * f, bh * 0.4);
     }
     ctx.restore();
   }
@@ -739,7 +829,44 @@ export class Renderer {
    * Fog is rasterised at one pixel per tile and scaled up with smoothing,
    * which gives soft edges for free instead of a blocky checkerboard.
    */
-  private drawFog(ctx: CanvasRenderingContext2D, pid: PlayerId): void {
+  private drawFog(
+    ctx: CanvasRenderingContext2D,
+    pid: PlayerId,
+    b: { x0: number; y0: number; x1: number; y1: number },
+  ): void {
+    if (!this.fogCtx || !this.fogImage) return;
+    const w = this.world;
+
+    // The simulation only recomputes visibility every FOG_INTERVAL ticks, so
+    // rebuilding this texture every frame burns four full-grid blur passes for
+    // an identical result. Rasterise once per fog update and blit the rest.
+    const key = Math.floor(w.tick / FOG_INTERVAL);
+    if (key !== this.fogKey) {
+      this.fogKey = key;
+      this.rasteriseFog(pid);
+    }
+
+    // Upscaling one pixel per tile by 24x is costly over a whole large map, so
+    // only the visible slice is stretched. The blur baked into the texture
+    // already does the softening; default filtering is enough here.
+    const sx = Math.max(0, Math.floor(b.x0 / TILE));
+    const sy = Math.max(0, Math.floor(b.y0 / TILE));
+    const sx1 = Math.min(w.grid.w, Math.ceil(b.x1 / TILE));
+    const sy1 = Math.min(w.grid.h, Math.ceil(b.y1 / TILE));
+    const sw = Math.max(1, sx1 - sx);
+    const sh = Math.max(1, sy1 - sy);
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(
+      this.fogCanvas,
+      sx, sy, sw, sh,
+      sx * TILE, sy * TILE, sw * TILE, sh * TILE,
+    );
+    ctx.restore();
+  }
+
+  private rasteriseFog(pid: PlayerId): void {
     if (!this.fogCtx || !this.fogImage) return;
     const w = this.world;
     const fog = w.players[pid].fog;
@@ -790,12 +917,6 @@ export class Renderer {
       data[o + 3] = a[i] | 0;
     }
     this.fogCtx.putImageData(this.fogImage, 0, 0);
-
-    ctx.save();
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(this.fogCanvas, 0, 0, w.grid.worldW, w.grid.worldH);
-    ctx.restore();
   }
 }
 

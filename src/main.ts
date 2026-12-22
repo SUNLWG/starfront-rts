@@ -845,6 +845,10 @@ export function startMatch(config: MatchConfig): void {
   document.getElementById('app')?.classList.remove('hidden');
   current?.destroy();
   current = new Game(config);
+  // Dev-only handle, so a match can be inspected or driven from the console.
+  if (import.meta.env.DEV) {
+    (window as unknown as { __ashfall?: unknown }).__ashfall = current;
+  }
 }
 
 /** Quick 1v1 against the AI, from the front-page controls. */

@@ -1,6 +1,6 @@
 import { TILE, Terrain } from '../engine/grid';
 import { LUMEN_COLOR, SCRAP_COLOR, paletteFor } from '../sim/colors';
-import { FOG_UNSEEN, FOG_VISIBLE } from '../sim/fog';
+import { FOG_INTERVAL, FOG_UNSEEN, FOG_VISIBLE } from '../sim/fog';
 import { EKind } from '../sim/types';
 import type { PlayerId } from '../sim/types';
 import type { World } from '../sim/world';
@@ -9,11 +9,22 @@ import type { Camera } from './camera';
 /**
  * The minimap draws static terrain once, then overlays entities and fog each
  * frame. Clicking it jumps the camera; dragging scrubs.
+ *
+ * Fog is rasterised at one pixel per tile into a small offscreen canvas and
+ * scaled up, rather than filling a rect per tile every frame — on a large
+ * eight-player map that is the difference between ~21,000 draw calls a frame
+ * and one.
  */
 export class Minimap {
   private base: HTMLCanvasElement;
   readonly size: number;
   private scale: number;
+
+  private fogCanvas: HTMLCanvasElement;
+  private fogCtx: CanvasRenderingContext2D | null;
+  private fogImage: ImageData | null;
+  /** Fog is re-rasterised only when the simulation recomputes visibility. */
+  private fogKey = -1;
 
   constructor(private world: World, size: number) {
     this.size = size;
@@ -22,6 +33,14 @@ export class Minimap {
     this.base.width = size;
     this.base.height = size;
     this.paintBase();
+
+    this.fogCanvas = document.createElement('canvas');
+    this.fogCanvas.width = world.grid.w;
+    this.fogCanvas.height = world.grid.h;
+    this.fogCtx = this.fogCanvas.getContext('2d');
+    this.fogImage = this.fogCtx
+      ? this.fogCtx.createImageData(world.grid.w, world.grid.h)
+      : null;
   }
 
   private paintBase(): void {
@@ -31,7 +50,7 @@ export class Minimap {
     ctx.fillStyle = '#0b0e14';
     ctx.fillRect(0, 0, this.size, this.size);
 
-    const px = (TILE * this.scale);
+    const px = TILE * this.scale;
     for (let ty = 0; ty < g.h; ty++) {
       for (let tx = 0; tx < g.w; tx++) {
         const kind = g.terrain[g.idx(tx, ty)];
@@ -42,6 +61,22 @@ export class Minimap {
     }
   }
 
+  /** One pixel per tile: transparent where lit, dim where remembered. */
+  private rasteriseFog(pid: PlayerId): void {
+    if (!this.fogCtx || !this.fogImage) return;
+    const fog = this.world.players[pid].fog;
+    const data = this.fogImage.data;
+    for (let i = 0; i < fog.length; i++) {
+      const v = fog[i];
+      const o = i * 4;
+      data[o] = 4;
+      data[o + 1] = 6;
+      data[o + 2] = 10;
+      data[o + 3] = v === FOG_VISIBLE ? 0 : v === FOG_UNSEEN ? 242 : 128;
+    }
+    this.fogCtx.putImageData(this.fogImage, 0, 0);
+  }
+
   render(ctx: CanvasRenderingContext2D, cam: Camera, pid: PlayerId): void {
     const w = this.world;
     const s = this.scale;
@@ -50,26 +85,14 @@ export class Minimap {
 
     const fog = w.players[pid].fog;
     const gw = w.grid.w;
-    const px = TILE * s;
 
-    // Shade anything not currently lit.
-    ctx.save();
-    for (let ty = 0; ty < w.grid.h; ty++) {
-      for (let tx = 0; tx < gw; tx++) {
-        const v = fog[ty * gw + tx];
-        if (v === FOG_VISIBLE) continue;
-        ctx.fillStyle = v === FOG_UNSEEN ? 'rgba(4,6,10,0.95)' : 'rgba(4,6,10,0.5)';
-        ctx.fillRect(tx * px, ty * px, px + 0.6, px + 0.6);
-      }
-    }
-    ctx.restore();
-
+    // Entities first, so the fog layer dims the ones in remembered ground.
     for (const e of w.entities) {
       if (!e.alive) continue;
       const tx = Math.floor(e.x / TILE);
       const ty = Math.floor(e.y / TILE);
       const vis = fog[ty * gw + tx];
-      if (e.owner !== pid) {
+      if (e.owner !== pid && !w.areAllied(pid, e.owner)) {
         if (e.kind === EKind.Unit && vis !== FOG_VISIBLE) continue;
         if (vis === FOG_UNSEEN) continue;
       }
@@ -84,6 +107,16 @@ export class Minimap {
         ctx.fillRect(e.x * s - size / 2, e.y * s - size / 2, size, size);
       }
     }
+
+    const key = Math.floor(w.tick / FOG_INTERVAL);
+    if (key !== this.fogKey) {
+      this.fogKey = key;
+      this.rasteriseFog(pid);
+    }
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.fogCanvas, 0, 0, this.size, this.size);
+    ctx.restore();
 
     // Viewport rectangle.
     ctx.strokeStyle = 'rgba(220, 245, 255, 0.85)';
