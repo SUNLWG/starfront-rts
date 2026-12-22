@@ -24,6 +24,18 @@ export function enqueueUnit(w: World, building: Entity, unitId: string): Command
 
   const udef = unitDef(unitId);
   const p = w.players[building.owner];
+
+  // Block re-research of already-applied upgrades.
+  if (udef.isUpgrade) {
+    if (udef.upgradeKind === 'weapon' && p.techWeapon >= 1) return { ok: false, reason: 'Already researched' };
+    if (udef.upgradeKind === 'armor' && p.techArmor >= 1) return { ok: false, reason: 'Already researched' };
+    // Only one of each upgrade can queue at a time.
+    for (const q of building.queue) {
+      const qd = unitDef(q.defId);
+      if (qd.isUpgrade && qd.upgradeKind === udef.upgradeKind) return { ok: false, reason: 'Already queued' };
+    }
+  }
+
   if (p.supplyUsed + pendingSupply(w, building.owner) + udef.supply > p.supplyCap) {
     return { ok: false, reason: 'Not enough supply' };
   }
@@ -69,6 +81,20 @@ export function tickBuilding(w: World, e: Entity): void {
   if (item.remaining > 0) return;
 
   e.queue.shift();
+
+  // Upgrades apply instantly instead of spawning a unit.
+  if (udef.isUpgrade) {
+    if (udef.upgradeKind === 'weapon') {
+      p.techWeapon++;
+      w.notice(`Weapons upgraded to Mk.${['I','II','III'][p.techWeapon - 1] ?? p.techWeapon}`, e.owner);
+    } else if (udef.upgradeKind === 'armor') {
+      p.techArmor++;
+      w.notice(`Armor upgraded to Mk.${['I','II','III'][p.techArmor - 1] ?? p.techArmor}`, e.owner);
+    }
+    if (e.owner === 1) w.cue('buildDone');
+    return;
+  }
+
   const spot = w.spawnPointFor(e);
   const unit = w.spawnUnit(item.defId, e.owner, spot.x, spot.y);
   if (e.owner === 1) w.cue('unitDone');

@@ -58,9 +58,12 @@ export function tryAttack(w: World, e: Entity, def: UnitDef, target: Entity): bo
   e.facing = Math.atan2(target.y - e.y, target.x - e.x);
   e.attackCd = def.cooldown;
 
+  const techBonus = e.owner !== 0 ? w.players[e.owner].techWeapon * 3 : 0;
+  const totalDamage = def.damage + techBonus;
+
   if (def.ranged) {
     w.cue(def.splash > 0 ? 'shootHeavy' : 'shoot');
-    spawnProjectile(w, e, target, def.damage, def.splash, def.range);
+    spawnProjectile(w, e, target, totalDamage, def.splash, def.range);
     const muzzleColor = def.faction === 'tessellate' ? '#8ff5ff' : '#ffce7a';
     w.effects.push({
       kind: 'muzzle',
@@ -73,7 +76,7 @@ export function tryAttack(w: World, e: Entity, def: UnitDef, target: Entity): bo
     });
   } else {
     w.cue('melee');
-    w.damage(target, def.damage, e.owner);
+    w.damage(target, totalDamage, e.owner);
     w.effects.push({
       kind: 'hit',
       x: target.x,

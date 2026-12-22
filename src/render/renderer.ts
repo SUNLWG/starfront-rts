@@ -255,6 +255,9 @@ export class Renderer {
   /** Ping-pong buffers for the fog blur, allocated on first use. */
   private fogA: Float32Array | null = null;
   private fogB: Float32Array | null = null;
+  /** Screen shake state. */
+  private shake = 0;
+  private shakeTickSeen = -1;
 
   constructor(private world: World, seed: number) {
     this.terrain = buildTerrainCanvas(world.grid, seed);
@@ -281,6 +284,23 @@ export class Renderer {
     ctx.save();
     ctx.fillStyle = '#0c0f15';
     ctx.fillRect(0, 0, cam.viewW, cam.viewH);
+
+    // Screen shake — accumulate once per simulation tick.
+    if (w.tick !== this.shakeTickSeen) {
+      this.shakeTickSeen = w.tick;
+      for (const fx of w.effects) {
+        if (fx.age > 1) continue;
+        if (fx.kind === 'explosion') this.shake = Math.min(14, this.shake + fx.size * 0.26);
+        else if (fx.kind === 'collapse') this.shake = Math.min(14, this.shake + fx.size * 0.16);
+      }
+    }
+    this.shake *= 0.76;
+    if (this.shake > 0.5) {
+      ctx.translate(
+        (Math.random() - 0.5) * this.shake * 2,
+        (Math.random() - 0.5) * this.shake * 2,
+      );
+    }
 
     ctx.scale(cam.zoom, cam.zoom);
     ctx.translate(-cam.x, -cam.y);
@@ -415,6 +435,16 @@ export class Renderer {
         const hs = fx.size * (0.8 + t * 0.4);
         ctx.fillRect(fx.x - hs * 0.22, hy - hs * 0.7, hs * 0.44, hs * 1.4);
         ctx.fillRect(fx.x - hs * 0.7, hy - hs * 0.22, hs * 1.4, hs * 0.44);
+      } else if (fx.kind === 'dmg') {
+        // Floating damage number that rises and fades.
+        const dy = fx.y - t * 18;
+        ctx.globalAlpha = t < 0.25 ? t / 0.25 : Math.pow(1 - t, 1.5);
+        const fontSize = Math.max(8, Math.min(14, 8 + fx.size * 0.22));
+        ctx.font = `bold ${fontSize}px monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = fx.color;
+        ctx.fillText(fx.label ?? String(Math.round(fx.size)), fx.x, dy);
       } else if (fx.kind === 'hit' || fx.kind === 'spark') {
         // Bright core flash + fading halo
         const tEase = 1 - (1 - t) * (1 - t); // ease-out

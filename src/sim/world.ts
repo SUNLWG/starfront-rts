@@ -86,6 +86,8 @@ export class World {
       unitsLost: 0,
       startX: 0,
       startY: 0,
+      techWeapon: 0,
+      techArmor: 0,
     });
     this.players = { 1: mk(1), 2: mk(2) };
   }
@@ -322,11 +324,21 @@ export class World {
 
   damage(target: Entity, amount: number, _source: Owner): void {
     if (!target.alive || target.kind === EKind.Resource) return;
-    const armor =
+    const baseArmor =
       target.kind === EKind.Unit ? unitDef(target.defId).armor : buildingDef(target.defId).armor;
-    // Armour subtracts flat damage but never fully negates a hit.
-    const dealt = Math.max(1, amount - armor);
+    const techBonus = target.owner !== 0 ? this.players[target.owner].techArmor : 0;
+    const dealt = Math.max(1, amount - baseArmor - techBonus);
     target.hp -= dealt;
+    this.effects.push({
+      kind: 'dmg',
+      x: target.x,
+      y: target.y - target.radius - 2,
+      age: 0,
+      life: 22,
+      size: dealt,
+      color: dealt >= 25 ? '#ff9966' : dealt >= 12 ? '#ffdd77' : '#ffffff',
+      label: String(dealt),
+    });
     if (target.hp <= 0) this.kill(target);
   }
 

@@ -132,7 +132,7 @@ export interface Projectile {
   alive: boolean;
 }
 
-export type EffectKind = 'hit' | 'explosion' | 'spark' | 'collapse' | 'muzzle' | 'heal';
+export type EffectKind = 'hit' | 'explosion' | 'spark' | 'collapse' | 'muzzle' | 'heal' | 'dmg';
 
 export interface Effect {
   kind: EffectKind;
@@ -142,6 +142,7 @@ export interface Effect {
   life: number;
   size: number;
   color: string;
+  label?: string;
 }
 
 export interface Player {
@@ -162,4 +163,7 @@ export interface Player {
   unitsLost: number;
   startX: number;
   startY: number;
+  /** Upgrade tiers (0 = base, 1 = tier I). */
+  techWeapon: number;
+  techArmor: number;
 }
