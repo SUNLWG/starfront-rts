@@ -16,7 +16,10 @@ import { applyCommand, nearestWorker } from './sim/commands';
 import type { GameCommand } from './sim/commands';
 import { CHECKSUM_INTERVAL, ChecksumLedger, worldChecksum } from './sim/checksum';
 import { LockstepNet, NET_BUFFER } from './net/lockstep';
+import { GuestTransport, HostTransport } from './net/transport';
 import type { MatchTransport } from './net/transport';
+import { GuestLobby, HostLobby } from './ui/lobby';
+import type { LobbyHooks } from './ui/lobby';
 import { stepWorld } from './sim/step';
 import type { World } from './sim/world';
 import { Camera } from './render/camera';
@@ -906,12 +909,12 @@ class Game {
 let current: Game | null = null;
 
 /** Boots a match from a fully-resolved roster. */
-export function startMatch(config: MatchConfig): void {
+export function startMatch(config: MatchConfig, transport: MatchTransport | null = null): void {
   document.getElementById('menu')?.classList.add('hidden');
   document.getElementById('lobby')?.classList.add('hidden');
   document.getElementById('app')?.classList.remove('hidden');
   current?.destroy();
-  current = new Game(config);
+  current = new Game(config, transport);
   // Dev-only handle, so a match can be inspected or driven from the console.
   if (import.meta.env.DEV) {
     (window as unknown as { __ashfall?: unknown }).__ashfall = current;
@@ -1008,149 +1011,108 @@ function boot(): void {
 // ---------------------------------------------------------------------------
 // Multiplayer connect UI
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Multiplayer lobby
+// ---------------------------------------------------------------------------
+
+/**
+ * Wires the lobby UI to the lockstep transports.
+ *
+ * Both sides end up calling startMatch with the SAME MatchConfig apart from
+ * localPid. That is the whole contract: identical seed, identical roster,
+ * identical map — then the simulations only have to agree about input.
+ */
 function bootMultiplayer(): void {
   const mpBtn = document.getElementById('btn-mp');
   const mpPanel = document.getElementById('mp-panel');
+  if (!mpBtn || !mpPanel) return;
+
   const mpCancel = document.getElementById('mp-cancel');
   const mpHostFlow = document.getElementById('mp-host-flow');
   const mpHostBtn = document.getElementById('mp-host-btn');
   const mpJoinBtn = document.getElementById('mp-join-btn');
-
-  // Host elements
   const mpHostSteps = document.getElementById('mp-host-steps');
-  const mpOfferBox = document.getElementById('mp-offer-box') as HTMLTextAreaElement | null;
-  const mpOfferCopy = document.getElementById('mp-offer-copy');
-  const mpAnswerBox = document.getElementById('mp-answer-box') as HTMLTextAreaElement | null;
-  const mpHostConnect = document.getElementById('mp-host-connect');
-  const mpHostStatus = document.getElementById('mp-host-status');
-
-  // Join elements
   const mpJoinSteps = document.getElementById('mp-join-steps');
-  const mpJoinOffer = document.getElementById('mp-join-offer') as HTMLTextAreaElement | null;
-  const mpJoinAccept = document.getElementById('mp-join-accept');
-  const mpJoinStep2 = document.getElementById('mp-join-step2');
-  const mpJoinAnswer = document.getElementById('mp-join-answer') as HTMLTextAreaElement | null;
-  const mpJoinCopy = document.getElementById('mp-join-copy');
-  const mpJoinStatus = document.getElementById('mp-join-status');
 
-  if (!mpBtn || !mpPanel) return;
+  const el = (id: string) => document.getElementById(id);
+  const ta = (id: string) => document.getElementById(id) as HTMLTextAreaElement | null;
 
-  function showPanel(): void {
-    mpPanel!.classList.remove('hidden');
+  const showPanel = (): void => {
+    mpPanel.classList.remove('hidden');
     mpHostSteps?.classList.add('hidden');
     mpJoinSteps?.classList.add('hidden');
     mpHostFlow?.classList.remove('hidden');
-  }
-
-  function hidePanel(): void {
-    mpPanel!.classList.add('hidden');
-  }
+  };
+  const hidePanel = (): void => mpPanel.classList.add('hidden');
 
   mpBtn.addEventListener('click', showPanel);
   mpCancel?.addEventListener('click', hidePanel);
 
-  // ---- Host flow ----
-  let hostPeer: import('./net/peer').PeerConnection | null = null;
+  const settings = () => ({
+    mapType: ((document.getElementById('maptype') as HTMLSelectElement | null)?.value ??
+      'ashfall') as MapType,
+    diff: ((document.getElementById('difficulty') as HTMLSelectElement | null)?.value ??
+      'veteran') as AiDifficulty,
+  });
 
-  mpHostBtn?.addEventListener('click', async () => {
+  const hooks: LobbyHooks = {
+    onHostStart: (config, peers) => {
+      const transport = new HostTransport(config.localPid);
+      for (const [pid, peer] of peers) transport.addGuest(pid, peer);
+      hidePanel();
+      startMatch(config, transport);
+    },
+    onGuestStart: (config, peer, hostPid) => {
+      const transport = new GuestTransport(peer, config.localPid, hostPid);
+      hidePanel();
+      startMatch(config, transport);
+    },
+  };
+
+  // ---- Host ----
+  let hostLobby: HostLobby | null = null;
+  mpHostBtn?.addEventListener('click', () => {
     mpHostFlow?.classList.add('hidden');
     mpHostSteps?.classList.remove('hidden');
-    if (mpOfferBox) mpOfferBox.value = 'Generating…';
-    if (mpHostStatus) { mpHostStatus.textContent = ''; mpHostStatus.className = 'mp-status'; }
-
-    const { PeerConnection } = await import('./net/peer');
-    hostPeer = new PeerConnection('host');
-
-    hostPeer.onConnected = () => {
-      if (mpHostStatus) mpHostStatus.textContent = 'Connected! Starting match…';
-      setTimeout(() => {
-        hidePanel();
-        const factionSel = document.getElementById('faction') as HTMLSelectElement | null;
-        const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;
-        const faction = parseFaction(factionSel?.value);
-        const diff = (diffSel?.value ?? 'veteran') as AiDifficulty;
-        startGame(faction, diff);
-      }, 800);
-    };
-
-    try {
-      const offer = await hostPeer.createOffer();
-      if (mpOfferBox) mpOfferBox.value = offer;
-    } catch (err) {
-      if (mpHostStatus) { mpHostStatus.textContent = String(err); mpHostStatus.className = 'mp-status err'; }
-    }
+    if (hostLobby) return; // Keep the roster if they go back and forth.
+    const slots = el('mp-slots');
+    const invite = el('mp-invite');
+    const inviteWho = el('mp-invite-who');
+    const offer = ta('mp-offer-box');
+    const answer = ta('mp-answer-box');
+    const connect = el('mp-host-connect');
+    const status = el('mp-host-status');
+    const start = el('mp-start');
+    if (!slots || !invite || !inviteWho || !offer || !answer || !connect || !status || !start) return;
+    hostLobby = new HostLobby(
+      { slots, invite, inviteWho, offer, answer, connect, status, start },
+      hooks,
+      settings,
+    );
   });
 
-  mpOfferCopy?.addEventListener('click', () => {
-    void navigator.clipboard.writeText(mpOfferBox?.value ?? '');
-    mpOfferCopy.textContent = 'Copied!';
-    setTimeout(() => { mpOfferCopy.textContent = 'Copy code'; }, 1500);
+  el('mp-offer-copy')?.addEventListener('click', () => {
+    void navigator.clipboard.writeText(ta('mp-offer-box')?.value ?? '');
   });
 
-  mpHostConnect?.addEventListener('click', async () => {
-    const ans = mpAnswerBox?.value.trim();
-    if (!ans || !hostPeer) return;
-    try {
-      await hostPeer.acceptAnswer(ans);
-      if (mpHostStatus) mpHostStatus.textContent = 'Waiting for connection…';
-    } catch (err) {
-      if (mpHostStatus) { mpHostStatus.textContent = String(err); mpHostStatus.className = 'mp-status err'; }
-    }
-  });
-
-  // ---- Join flow ----
-  let joinPeer: import('./net/peer').PeerConnection | null = null;
-
+  // ---- Guest ----
+  let guestLobby: GuestLobby | null = null;
   mpJoinBtn?.addEventListener('click', () => {
     mpHostFlow?.classList.add('hidden');
     mpJoinSteps?.classList.remove('hidden');
-    if (mpJoinStatus) { mpJoinStatus.textContent = ''; mpJoinStatus.className = 'mp-status'; }
+    const offer = ta('mp-join-offer');
+    const answer = ta('mp-join-answer');
+    const status = el('mp-join-status');
+    if (!offer || !answer || !status) return;
+    guestLobby = new GuestLobby(
+      { offer, answer, step2: el('mp-join-step2'), copy: el('mp-join-copy'), status },
+      hooks,
+    );
   });
 
-  mpJoinAccept?.addEventListener('click', async () => {
-    const offerCode = mpJoinOffer?.value.trim();
-    if (!offerCode) return;
-
-    if (mpJoinStatus) mpJoinStatus.textContent = 'Processing…';
-    const { PeerConnection } = await import('./net/peer');
-    joinPeer = new PeerConnection('guest');
-
-    joinPeer.onConnected = () => {
-      if (mpJoinStatus) mpJoinStatus.textContent = 'Connected! Starting match…';
-      setTimeout(() => {
-        hidePanel();
-        const factionSel = document.getElementById('faction') as HTMLSelectElement | null;
-        const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;
-        // KNOWN LIMITATION: this reads the GUEST's own faction dropdown and
-        // derives an opponent from it — the host's actual pick is never sent
-        // over the data channel. With two factions the derived pair happened
-        // to agree; with three, host and guest can land on the same faction
-        // and build different rosters. This is one symptom of the deeper
-        // problem that the two clients run independent simulations rather
-        // than a shared lockstep one; both are fixed together when the match
-        // seed and roster are transmitted on connect.
-        const localPick = parseFaction(factionSel?.value);
-        const guestFaction: FactionId = opposingFaction(localPick);
-        const diff = (diffSel?.value ?? 'veteran') as AiDifficulty;
-        startGame(guestFaction, diff);
-      }, 800);
-    };
-
-    try {
-      const answerCode = await joinPeer.acceptOffer(offerCode);
-      if (mpJoinAnswer) { mpJoinAnswer.value = answerCode; mpJoinAnswer.classList.remove('hidden'); }
-      mpJoinStep2 && (mpJoinStep2.style.display = '');
-      mpJoinCopy?.classList.remove('hidden');
-      if (mpJoinStatus) mpJoinStatus.textContent = 'Answer generated — send it to the host.';
-    } catch (err) {
-      if (mpJoinStatus) { mpJoinStatus.textContent = String(err); mpJoinStatus.className = 'mp-status err'; }
-    }
-  });
-
-  mpJoinCopy?.addEventListener('click', () => {
-    void navigator.clipboard.writeText(mpJoinAnswer?.value ?? '');
-    mpJoinCopy.textContent = 'Copied!';
-    setTimeout(() => { mpJoinCopy.textContent = 'Copy answer'; }, 1500);
+  el('mp-join-accept')?.addEventListener('click', () => void guestLobby?.join());
+  el('mp-join-copy')?.addEventListener('click', () => {
+    void navigator.clipboard.writeText(ta('mp-join-answer')?.value ?? '');
   });
 }
 

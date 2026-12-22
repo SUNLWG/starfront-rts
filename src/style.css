@@ -723,3 +723,63 @@ button {
   text-decoration: underline;
 }
 .mp-cancel:hover { color: var(--text); }
+
+/* --- Multiplayer lobby slot rows --- */
+.mp-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 14px;
+}
+.mp-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid rgba(150, 180, 210, 0.14);
+  border-radius: 6px;
+  background: rgba(16, 20, 28, 0.6);
+}
+.mp-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex: 0 0 auto;
+}
+.mp-slot-name {
+  min-width: 58px;
+  font-size: 12px;
+  color: #c6d4e2;
+}
+.mp-mini-sel {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 11px;
+  padding: 3px 5px;
+  background: #121722;
+  color: #d6e2ee;
+  border: 1px solid rgba(150, 180, 210, 0.2);
+  border-radius: 4px;
+}
+.mp-mini {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 4px;
+  border: 1px solid rgba(120, 220, 180, 0.45);
+  background: rgba(40, 120, 90, 0.35);
+  color: #cdf5e4;
+  cursor: pointer;
+}
+.mp-mini:hover { background: rgba(50, 150, 110, 0.5); }
+.mp-tag {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #8d9bab;
+  white-space: nowrap;
+}
+.mp-tag.ok { color: #6fe0ab; }
+#mp-start:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

@@ -74,15 +74,22 @@
             <button id="mp-join-btn" class="mp-action">Join a game</button>
           </div>
 
-          <!-- Host flow -->
+          <!-- Host lobby: up to eight slots, each human one invited by code -->
           <div id="mp-host-steps" class="hidden">
-            <p class="mp-step">Step 1 — Copy this code and send it to your opponent:</p>
-            <textarea id="mp-offer-box" class="mp-code" readonly placeholder="Generating…"></textarea>
-            <button id="mp-offer-copy">Copy code</button>
-            <p class="mp-step">Step 2 — Paste their answer code here:</p>
-            <textarea id="mp-answer-box" class="mp-code" placeholder="Paste answer code here…"></textarea>
-            <button id="mp-host-connect">Connect</button>
+            <p class="mp-step">
+              Set each slot, then invite every human player one at a time.
+            </p>
+            <div id="mp-slots" class="mp-slots"></div>
+            <div id="mp-invite" class="hidden">
+              <p class="mp-step">Step 1 — send this code to <b id="mp-invite-who">the player</b>:</p>
+              <textarea id="mp-offer-box" class="mp-code" readonly placeholder="Generating…"></textarea>
+              <button id="mp-offer-copy">Copy code</button>
+              <p class="mp-step">Step 2 — paste their answer code here:</p>
+              <textarea id="mp-answer-box" class="mp-code" placeholder="Paste answer code here…"></textarea>
+              <button id="mp-host-connect">Connect</button>
+            </div>
             <p id="mp-host-status" class="mp-status"></p>
+            <button id="mp-start" class="mp-action">Start match</button>
           </div>
 
           <!-- Join flow -->
