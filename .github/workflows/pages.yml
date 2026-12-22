@@ -11,9 +11,14 @@ permissions:
   pages: write
   id-token: write
 
+# Queue deploys instead of cancelling them. cancel-in-progress killed run 17
+# mid-flight when two commits landed 24 seconds apart: a deploy that is already
+# uploading has nothing useful to abandon, and a half-finished Pages deployment
+# is worse than a slightly stale one. This matches the setting in GitHub's own
+# Pages starter workflow.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
