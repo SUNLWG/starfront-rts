@@ -996,6 +996,122 @@ export function drawUnitShape(
       break;
     }
 
+
+    // ---- Air: no legs, no tracks, nothing touching the ground -------------
+    // The renderer drops their shadow further below them, so the silhouette
+    // only has to say "this thing is not walking".
+
+    case 'kestrel': {
+      // Concord gunship: blunt fuselage, stub wings, twin engine pods.
+      const lw = Math.max(1, size * 0.13);
+      ctx.lineWidth = lw;
+      // Rotor blur discs over each pod.
+      ctx.fillStyle = pal.glow + '55';
+      for (const oy of [-0.78, 0.78]) {
+        ctx.beginPath();
+        ctx.ellipse(size * 0.1, oy * size, size * 0.52, size * 0.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Stub wings
+      ctx.fillStyle = pal.dim;
+      ctx.fillRect(-size * 0.1, -size * 0.92, size * 0.42, size * 1.84);
+      ctx.strokeRect(-size * 0.1, -size * 0.92, size * 0.42, size * 1.84);
+      // Fuselage
+      ctx.fillStyle = pal.body;
+      poly(ctx, [
+        [size * 1.05, 0],
+        [size * 0.45, -size * 0.38],
+        [-size * 0.75, -size * 0.32],
+        [-size * 0.95, 0],
+        [-size * 0.75, size * 0.32],
+        [size * 0.45, size * 0.38],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+      // Chin gun
+      ctx.fillStyle = pal.edge;
+      ctx.fillRect(size * 0.75, -size * 0.09, size * 0.62, size * 0.18);
+      // Canopy
+      ctx.fillStyle = pal.glow;
+      ctx.beginPath();
+      ctx.ellipse(size * 0.34, 0, size * 0.22, size * 0.16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'mirage': {
+      // Tessellate lens: a faceted disc with shards held in orbit around it.
+      const lw = Math.max(1, size * 0.12);
+      ctx.lineWidth = lw;
+      ctx.fillStyle = pal.dim;
+      ngon(ctx, size * 0.78, 6, 0.26);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.body;
+      ngon(ctx, size * 0.5, 6, 0.26);
+      ctx.fill();
+      // Focus
+      ctx.fillStyle = pal.glow;
+      poly(ctx, [
+        [size * 0.86, 0],
+        [size * 0.3, -size * 0.22],
+        [size * 0.3, size * 0.22],
+      ]);
+      ctx.fill();
+      // Orbiting shards, fixed offsets so there is no per-frame allocation.
+      ctx.fillStyle = pal.edge;
+      for (const a of [0.9, 2.6, 4.3]) {
+        const ox = Math.cos(a) * size * 1.08;
+        const oy = Math.sin(a) * size * 1.08;
+        poly(ctx, [
+          [ox + size * 0.2, oy],
+          [ox, oy - size * 0.24],
+          [ox - size * 0.2, oy],
+          [ox, oy + size * 0.24],
+        ]);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'kite': {
+      // Wayfarer glider: a swept canvas delta with the cargo pod slung under.
+      const lw = Math.max(1, size * 0.12);
+      ctx.lineWidth = lw;
+      // Canvas wing
+      ctx.fillStyle = pal.body;
+      poly(ctx, [
+        [size * 1.15, 0],
+        [-size * 0.5, -size * 1.02],
+        [-size * 0.78, -size * 0.2],
+        [-size * 0.78, size * 0.2],
+        [-size * 0.5, size * 1.02],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+      // Spars
+      ctx.strokeStyle = pal.edge;
+      ctx.lineWidth = size * 0.07;
+      for (const oy of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(size * 1.15, 0);
+        ctx.lineTo(-size * 0.5, oy * size * 1.02);
+        ctx.stroke();
+      }
+      // Slung pod
+      ctx.fillStyle = pal.dim;
+      ctx.beginPath();
+      ctx.ellipse(size * 0.05, 0, size * 0.46, size * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = lw;
+      ctx.stroke();
+      ctx.fillStyle = pal.glow;
+      ctx.beginPath();
+      ctx.arc(size * 0.34, 0, size * 0.13, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
     default: {
       // A new ShapeId with no case here would otherwise draw nothing at all —
       // an invisible unit that still moves, fights and dies. This makes that a

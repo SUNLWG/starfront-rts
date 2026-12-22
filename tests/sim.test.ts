@@ -225,6 +225,7 @@ describe('faction integrity', () => {
     'Heavy tank': 'heavy',
     'Heavy guardian': 'heavy',
     'Heavy walker': 'heavy',
+    Air: 'air',
   };
 
   it('gives every faction the same structural slots', () => {

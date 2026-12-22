@@ -29,7 +29,11 @@ export type ShapeId =
   | 'lofter'
   | 'tinker'
   | 'skipper'
-  | 'braceback';
+  | 'braceback'
+  // Air
+  | 'kestrel'
+  | 'mirage'
+  | 'kite';
 
 export interface UnitDef {
   id: string;
@@ -57,6 +61,15 @@ export interface UnitDef {
   /** Ticks to produce. */
   buildTime: number;
   worker: boolean;
+  /**
+   * Flies over terrain and structures.
+   *
+   * Air units ignore the grid entirely — no pathfinding, no walls, no
+   * footprints — which is the whole appeal: a map's chokepoints stop meaning
+   * anything to them. They still take fire normally, so the cost of that
+   * freedom is paid in hitpoints rather than in access.
+   */
+  flying?: boolean;
   /** If true, unit auto-heals nearby friendly units instead of attacking. */
   heals?: boolean;
   healAmount?: number;
@@ -317,6 +330,33 @@ const CONCORD_UNITS: UnitDef[] = [
     blurb: 'Heavily armoured brawler. Absorbs punishment and punishes back.',
   },
   {
+    id: 'kestrel',
+    name: 'Kestrel',
+    faction: 'concord',
+    role: 'Air',
+    hp: 110,
+    armor: 0,
+    speed: 150,
+    radius: 8,
+    damage: 13,
+    cooldown: 26, // 15.0 DPS
+    range: t(4),
+    ranged: true,
+    splash: 0,
+    sight: t(10),
+    supply: 2,
+    costScrap: 120,
+    costLumen: 50,
+    buildTime: sec(16),
+    worker: false,
+    flying: true,
+    from: 'arsenal',
+    hotkey: 'A',
+    shape: 'kestrel',
+    size: 9,
+    blurb: 'Gunship. Flies over walls and canyons; ignores every chokepoint on the map.',
+  },
+  {
     id: 'concord_wpn',
     name: 'Ballistic Mk.II',
     faction: 'concord',
@@ -460,7 +500,7 @@ const CONCORD_BUILDINGS: BuildingDef[] = [
     supplyAdd: 0,
     isHQ: false,
     dropOff: false,
-    produces: ['warden', 'medic', 'juggernaut', 'concord_wpn', 'concord_arm'],
+    produces: ['warden', 'medic', 'juggernaut', 'kestrel', 'concord_wpn', 'concord_arm'],
     requires: 'forge',
     attack: null,
     mobile: null,
@@ -678,6 +718,33 @@ const TESSELLATE_UNITS: UnitDef[] = [
     shape: 'sentinel',
     size: 12,
     blurb: 'Crystal war-form with AOE melee. Slow but devastating.',
+  },
+  {
+    id: 'mirage',
+    name: 'Mirage',
+    faction: 'tessellate',
+    role: 'Air',
+    hp: 88,
+    armor: 0,
+    speed: 158,
+    radius: 8,
+    damage: 12,
+    cooldown: 23, // 15.7 DPS
+    range: t(4.75),
+    ranged: true,
+    splash: 0,
+    sight: t(10.5),
+    supply: 2,
+    costScrap: 115,
+    costLumen: 60,
+    buildTime: sec(16),
+    worker: false,
+    flying: true,
+    from: 'conflux',
+    hotkey: 'A',
+    shape: 'mirage',
+    size: 9,
+    blurb: 'Drifting lens. Outranges the other air, and dies to anything that reaches it.',
   },
   {
     id: 'tessellate_wpn',
@@ -934,6 +1001,33 @@ const WAYFARER_UNITS: UnitDef[] = [
     blurb: 'Plants its front legs before it swings. Longest melee reach.',
   },
   {
+    id: 'kite',
+    name: 'Kite',
+    faction: 'wayfarer',
+    role: 'Air',
+    hp: 96,
+    armor: 0,
+    speed: 168,
+    radius: 8,
+    damage: 12,
+    cooldown: 24, // 15.0 DPS
+    range: t(4.25),
+    ranged: true,
+    splash: 0,
+    sight: t(10.5),
+    supply: 2,
+    costScrap: 118,
+    costLumen: 55,
+    buildTime: sec(16),
+    worker: false,
+    flying: true,
+    from: 'loomworks',
+    hotkey: 'A',
+    shape: 'kite',
+    size: 9,
+    blurb: 'Canvas glider. The quickest thing in the sky; strikes and is gone.',
+  },
+  {
     id: 'wayfarer_wpn',
     name: 'Honed Salvage',
     faction: 'wayfarer',
@@ -1088,7 +1182,7 @@ const WAYFARER_BUILDINGS: BuildingDef[] = [
     supplyAdd: 0,
     isHQ: false,
     dropOff: false,
-    produces: ['lofter', 'tinker', 'braceback', 'wayfarer_wpn', 'wayfarer_arm'],
+    produces: ['lofter', 'tinker', 'braceback', 'kite', 'wayfarer_wpn', 'wayfarer_arm'],
     requires: 'workshop',
     attack: null,
     mobile: null,
@@ -1206,7 +1300,7 @@ const TESSELLATE_BUILDINGS: BuildingDef[] = [
     supplyAdd: 0,
     isHQ: false,
     dropOff: false,
-    produces: ['obelisk', 'specter', 'sentinel', 'tessellate_wpn', 'tessellate_arm'],
+    produces: ['obelisk', 'specter', 'sentinel', 'mirage', 'tessellate_wpn', 'tessellate_arm'],
     requires: 'crucible',
     attack: null,
     mobile: null,

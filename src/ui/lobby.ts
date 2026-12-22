@@ -8,7 +8,7 @@ import {
 } from '../sim/match';
 import type { MatchConfig, Slot, SlotKind } from '../sim/match';
 import { MAX_PLAYERS } from '../sim/types';
-import type { PlayerId } from '../sim/types';
+import type { FactionId, PlayerId } from '../sim/types';
 import type { MapType } from '../sim/mapgen';
 import type { AiDifficulty } from '../sim/ai';
 import type { PeerConnection } from '../net/peer';
@@ -37,6 +37,13 @@ export interface LobbyHooks {
 
 const HOST_PID: PlayerId = 1;
 
+/** Dropdown value standing in for "let the game choose". Never a real faction. */
+const RANDOM_FACTION = 'random';
+
+function rollFaction(): FactionId {
+  return FACTION_IDS[Math.floor(Math.random() * FACTION_IDS.length)];
+}
+
 /**
  * The host's side of the lobby: an eight-row roster, plus one manual WebRTC
  * handshake per human slot.
@@ -49,6 +56,12 @@ const HOST_PID: PlayerId = 1;
 export class HostLobby {
   private slots: Slot[] = defaultSlots();
   private peers = new Map<PlayerId, PeerConnection>();
+  /**
+   * Slots whose faction is rolled at launch. The roll happens once, here on
+   * the host, and the resolved roster is what goes out in the start message —
+   * if each peer rolled for itself they would build different worlds.
+   */
+  private randomSlots = new Set<PlayerId>();
   private connecting: { pid: PlayerId; peer: PeerConnection } | null = null;
 
   constructor(
@@ -165,15 +178,28 @@ export class HostLobby {
   private factionSelect(s: Slot): HTMLSelectElement {
     const sel = document.createElement('select');
     sel.className = 'mp-mini-sel';
+    const rolling = this.randomSlots.has(s.id);
+
+    const rnd = document.createElement('option');
+    rnd.value = RANDOM_FACTION;
+    rnd.textContent = 'Random';
+    rnd.selected = rolling;
+    sel.appendChild(rnd);
+
     for (const id of FACTION_IDS) {
       const o = document.createElement('option');
       o.value = id;
       o.textContent = FACTIONS[id].name;
-      if (s.faction === id) o.selected = true;
+      if (!rolling && s.faction === id) o.selected = true;
       sel.appendChild(o);
     }
     sel.addEventListener('change', () => {
-      s.faction = sel.value as Slot['faction'];
+      if (sel.value === RANDOM_FACTION) {
+        this.randomSlots.add(s.id);
+      } else {
+        this.randomSlots.delete(s.id);
+        s.faction = sel.value as Slot['faction'];
+      }
     });
     return sel;
   }
@@ -223,7 +249,9 @@ export class HostLobby {
       seed: (Math.random() * 0xffffffff) >>> 0,
       mapType: this.settings().mapType,
       localPid: HOST_PID,
-      slots: this.slots.map((s) => ({ ...s })),
+      slots: this.slots.map((s) =>
+        this.randomSlots.has(s.id) ? { ...s, faction: rollFaction() } : { ...s },
+      ),
     };
   }
 

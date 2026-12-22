@@ -20,10 +20,16 @@ const WAYPOINT_SLACK = TILE * 0.45;
 export function setMoveTarget(w: World, e: Entity, tx: number, ty: number): void {
   e.order.tx = tx;
   e.order.ty = ty;
-  e.path = w.pf.find(w.grid, e.x, e.y, tx, ty);
+  // Air units fly straight at the goal, so a path would only be ignored.
+  e.path = isFlying(e) ? [] : w.pf.find(w.grid, e.x, e.y, tx, ty);
   e.pathIdx = 0;
   e.stuckTicks = 0;
   e.repathCd = 18;
+}
+
+/** Whether this entity moves through the air. */
+export function isFlying(e: Entity): boolean {
+  return e.kind === EKind.Unit && unitDef(e.defId).flying === true;
 }
 
 export function clearPath(e: Entity): void {
@@ -45,7 +51,7 @@ export function stepToward(
   // Only .speed is read. Narrowing this lets a mobile STRUCTURE reuse unit
   // movement verbatim; UnitDef still satisfies it structurally, so every
   // existing call site is unchanged.
-  def: { speed: number },
+  def: { speed: number; flying?: boolean },
   tx: number,
   ty: number,
   arriveDist: number,
@@ -54,6 +60,12 @@ export function stepToward(
   if (directD <= arriveDist) {
     clearPath(e);
     return 'arrived';
+  }
+
+  // Air units need none of the path machinery below: no route to plan, no
+  // wall to slide along, nothing that can wedge them.
+  if (def.flying) {
+    return nudge(w, e, def, tx, ty) ? 'moving' : 'arrived';
   }
 
   // If the goal has moved away from what we pathed to, re-plan.
@@ -103,7 +115,7 @@ export function stepToward(
 }
 
 /** One step of raw movement toward a point, respecting terrain. */
-function nudge(w: World, e: Entity, def: { speed: number }, tx: number, ty: number): boolean {
+function nudge(w: World, e: Entity, def: { speed: number; flying?: boolean }, tx: number, ty: number): boolean {
   const dx = tx - e.x;
   const dy = ty - e.y;
   const d = Math.hypot(dx, dy);
@@ -115,6 +127,13 @@ function nudge(w: World, e: Entity, def: { speed: number }, tx: number, ty: numb
   const ny = e.y + (dy / d) * Math.min(step, d);
 
   e.facing = turnToward(e.facing, Math.atan2(dy, dx), 0.35);
+
+  // Terrain simply does not apply in the air.
+  if (def.flying) {
+    e.x = nx;
+    e.y = ny;
+    return true;
+  }
 
   // Slide along walls rather than sticking to them: try the full move, then
   // each axis on its own.
@@ -152,6 +171,7 @@ function canStand(w: World, x: number, y: number, radius: number): boolean {
  * keeps crowds flowing — hard collision on a grid this size deadlocks.
  */
 export function applySeparation(w: World, e: Entity): void {
+  const airborne = isFlying(e);
   const ids = w.near(e.x, e.y, e.radius * 4);
   let pushX = 0;
   let pushY = 0;
@@ -160,6 +180,8 @@ export function applySeparation(w: World, e: Entity): void {
   for (let i = 0; i < ids.length; i++) {
     const other = w.byId.get(ids[i]);
     if (!other || other === e || !other.alive || other.kind !== EKind.Unit) continue;
+    // Crowding only happens within a layer; a gunship does not jostle a tank.
+    if (isFlying(other) !== airborne) continue;
     const dx = e.x - other.x;
     const dy = e.y - other.y;
     const d2 = dx * dx + dy * dy;
@@ -176,6 +198,11 @@ export function applySeparation(w: World, e: Entity): void {
   const strength = Math.min(1.6, 0.9 + count * 0.12) * TILE * 0.09;
   const nx = e.x + pushX * strength;
   const ny = e.y + pushY * strength;
+  if (airborne) {
+    e.x = nx;
+    e.y = ny;
+    return;
+  }
   if (canStand(w, nx, ny, e.radius)) {
     e.x = nx;
     e.y = ny;

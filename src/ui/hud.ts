@@ -44,6 +44,8 @@ export class Hud {
   private cmdEl: HTMLElement;
   private noticeEl: HTMLElement;
   private bannerEl: HTMLElement;
+  /** Winning player the banner markup was built for; 0 while the match runs. */
+  private bannerFor = 0;
 
   constructor(
     private world: World,
@@ -435,10 +437,19 @@ export class Hud {
   private renderBanner(): void {
     const w = this.world;
     if (w.winner === 0) {
-      this.bannerEl.className = 'hidden';
-      this.bannerEl.innerHTML = '';
+      if (this.bannerFor !== 0) {
+        this.bannerEl.className = 'hidden';
+        this.bannerEl.innerHTML = '';
+        this.bannerFor = 0;
+      }
       return;
     }
+    // The banner carries a button. Rewriting innerHTML every frame replaces
+    // that button between pointerdown and pointerup, so the browser never
+    // fires a click on it. Build the markup once per outcome instead.
+    if (this.bannerFor === w.winner) return;
+    this.bannerFor = w.winner;
+
     const me = w.players[this.pid];
     const won = w.winnerTeam !== 0 && w.winnerTeam === me.team;
     const allies = w.playerIds.filter((id) => id !== this.pid && w.areAllied(this.pid, id));
