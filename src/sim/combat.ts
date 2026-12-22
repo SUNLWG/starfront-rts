@@ -53,7 +53,9 @@ export function acquireTarget(
 
   for (let i = 0; i < ids.length; i++) {
     const other = w.byId.get(ids[i]);
-    if (!other || !other.alive) continue;
+    // hp <= 0 means already dealt a lethal blow this step; it dies at the
+    // end of the step, so shooting it again would only waste the volley.
+    if (!other || !other.alive || other.hp <= 0) continue;
     if (!w.isHostile(e.owner, other.owner)) continue;
     if (other.kind === EKind.Resource) continue;
     if (!canEngage(def, other)) continue;

@@ -41,6 +41,7 @@ export function stepWorld(w: World, ais: AiController[]): void {
     e.py = e.y;
   }
 
+  w.deferDeaths = true;
   for (const e of w.entities) {
     if (!e.alive) continue;
     if (e.kind === EKind.Unit) {
@@ -60,6 +61,8 @@ export function stepWorld(w: World, ais: AiController[]): void {
   }
 
   tickProjectiles(w);
+  w.deferDeaths = false;
+  w.flushDeaths();
 
   for (const fx of w.effects) fx.age++;
 

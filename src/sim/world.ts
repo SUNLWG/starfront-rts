@@ -406,6 +406,24 @@ export class World {
 
   // -- damage & death ------------------------------------------------------
 
+  /**
+   * While true, lethal damage is recorded rather than applied, and the step
+   * kills everything at once at the end of combat. Units are processed in
+   * spawn order, so killing on the spot let whoever spawned first strike
+   * first in every melee and remove victims before they could hit back,
+   * which decided mirror matches by player slot. Outside a step (tests,
+   * scripted setups) deaths stay immediate.
+   */
+  deferDeaths = false;
+  private dying: Entity[] = [];
+
+  /** Kills everything that took lethal damage this step and was not healed back. */
+  flushDeaths(): void {
+    const list = this.dying;
+    this.dying = [];
+    for (const e of list) if (e.alive && e.hp <= 0) this.kill(e);
+  }
+
   damage(target: Entity, amount: number, _source: Owner): void {
     if (!target.alive || target.kind === EKind.Resource) return;
     const baseArmor =
@@ -437,7 +455,10 @@ export class World {
         label: String(dealt),
       });
     }
-    if (target.hp <= 0) this.kill(target);
+    if (target.hp <= 0) {
+      if (this.deferDeaths) this.dying.push(target);
+      else this.kill(target);
+    }
   }
 
   kill(e: Entity): void {
