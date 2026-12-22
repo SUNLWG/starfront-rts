@@ -395,7 +395,27 @@ export class Renderer {
       if (fog[worldToTile(fx.y) * gw + worldToTile(fx.x)] === FOG_UNSEEN) continue;
       ctx.save();
 
-      if (fx.kind === 'hit' || fx.kind === 'spark') {
+      if (fx.kind === 'muzzle') {
+        // Brief bright muzzle flash at the weapon barrel tip.
+        const mt = 1 - t;
+        ctx.globalAlpha = mt * mt;
+        const mg = ctx.createRadialGradient(fx.x, fx.y, 0, fx.x, fx.y, fx.size * (1.2 - t * 0.8));
+        mg.addColorStop(0, '#ffffff');
+        mg.addColorStop(0.3, fx.color);
+        mg.addColorStop(1, 'transparent');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, fx.size * (1.2 - t * 0.8), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (fx.kind === 'heal') {
+        // Floating green cross / plus rising upward.
+        const hy = fx.y - t * fx.size * 3;
+        ctx.globalAlpha = t < 0.5 ? t * 2 : (1 - t) * 2;
+        ctx.fillStyle = fx.color;
+        const hs = fx.size * (0.8 + t * 0.4);
+        ctx.fillRect(fx.x - hs * 0.22, hy - hs * 0.7, hs * 0.44, hs * 1.4);
+        ctx.fillRect(fx.x - hs * 0.7, hy - hs * 0.22, hs * 1.4, hs * 0.44);
+      } else if (fx.kind === 'hit' || fx.kind === 'spark') {
         // Bright core flash + fading halo
         const tEase = 1 - (1 - t) * (1 - t); // ease-out
         ctx.globalAlpha = Math.pow(1 - tEase, 0.6);
@@ -535,6 +555,41 @@ export class Renderer {
     const y = e.py + (e.y - e.py) * alpha;
 
     if (view.selection.has(e.id)) {
+      // Attack or heal range circle (semi-transparent) — StarCraft style.
+      if (!def.worker && !def.heals && def.range > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.045;
+        ctx.fillStyle = pal.glow;
+        ctx.beginPath();
+        ctx.arc(x, y, def.range + def.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.18;
+        ctx.strokeStyle = pal.glow;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.arc(x, y, def.range + def.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      } else if (def.heals && def.healRange) {
+        // Green heal aura circle for medics.
+        ctx.save();
+        ctx.globalAlpha = 0.06;
+        ctx.fillStyle = '#44ff99';
+        ctx.beginPath();
+        ctx.arc(x, y, def.healRange + def.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.22;
+        ctx.strokeStyle = '#44ff99';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(x, y, def.healRange + def.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
       // Animated dashed selection ring — rotates at 1 rev/s.
       const rot = (Date.now() / 1000) % (Math.PI * 2);
       const r = def.radius + 4.5;

@@ -14,7 +14,9 @@ export type ShapeId =
   | 'hexlet'
   | 'sliver'
   | 'cluster'
-  | 'monolith';
+  | 'monolith'
+  | 'medic'
+  | 'specter';
 
 export interface UnitDef {
   id: string;
@@ -42,6 +44,10 @@ export interface UnitDef {
   /** Ticks to produce. */
   buildTime: number;
   worker: boolean;
+  /** If true, unit auto-heals nearby friendly units instead of attacking. */
+  heals?: boolean;
+  healAmount?: number;
+  healRange?: number;
   /** Building defId that trains this unit. */
   from: string;
   hotkey: string;
@@ -191,6 +197,35 @@ const CONCORD_UNITS: UnitDef[] = [
     size: 12,
     blurb: 'Long-range splash. Fragile up close.',
   },
+  {
+    id: 'medic',
+    name: 'Medic',
+    faction: 'concord',
+    role: 'Support',
+    hp: 55,
+    armor: 0,
+    speed: 115,
+    radius: 7,
+    damage: 0,
+    range: t(0),
+    cooldown: 18,
+    ranged: false,
+    splash: 0,
+    sight: t(7),
+    supply: 1,
+    costScrap: 60,
+    costLumen: 25,
+    buildTime: sec(10),
+    worker: false,
+    heals: true,
+    healAmount: 3,
+    healRange: t(3.5),
+    from: 'arsenal',
+    hotkey: 'W',
+    shape: 'medic',
+    size: 8,
+    blurb: 'Auto-heals nearby friendly units. No attack ability.',
+  },
 ];
 
 const CONCORD_BUILDINGS: BuildingDef[] = [
@@ -276,11 +311,11 @@ const CONCORD_BUILDINGS: BuildingDef[] = [
     supplyAdd: 0,
     isHQ: false,
     dropOff: false,
-    produces: ['warden'],
+    produces: ['warden', 'medic'],
     requires: 'forge',
     attack: null,
     hotkey: 'C',
-    blurb: 'Trains wardens. Requires a Forge.',
+    blurb: 'Trains wardens and medics. Requires a Forge.',
   },
   {
     id: 'bulwark',
@@ -415,6 +450,32 @@ const TESSELLATE_UNITS: UnitDef[] = [
     size: 12,
     blurb: 'Wide splash at extreme range. Needs a screen.',
   },
+  {
+    id: 'specter',
+    name: 'Specter',
+    faction: 'tessellate',
+    role: 'Infiltrator',
+    hp: 60,
+    armor: 0,
+    speed: 135,
+    radius: 7,
+    damage: 20,
+    range: t(5.5),
+    cooldown: 32,
+    ranged: true,
+    splash: 0,
+    sight: t(9),
+    supply: 2,
+    costScrap: 85,
+    costLumen: 45,
+    buildTime: sec(14),
+    worker: false,
+    from: 'conflux',
+    hotkey: 'W',
+    shape: 'specter',
+    size: 8,
+    blurb: 'Phase-shifted infiltrator. High speed, long range.',
+  },
 ];
 
 const TESSELLATE_BUILDINGS: BuildingDef[] = [
@@ -500,11 +561,11 @@ const TESSELLATE_BUILDINGS: BuildingDef[] = [
     supplyAdd: 0,
     isHQ: false,
     dropOff: false,
-    produces: ['obelisk'],
+    produces: ['obelisk', 'specter'],
     requires: 'crucible',
     attack: null,
     hotkey: 'C',
-    blurb: 'Grows obelisks. Requires a Crucible.',
+    blurb: 'Grows obelisks and specters. Requires a Crucible.',
   },
   {
     id: 'spike',

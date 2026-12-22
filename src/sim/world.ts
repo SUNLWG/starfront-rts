@@ -113,6 +113,7 @@ export class World {
       repathCd: 0,
       stuckTicks: 0,
       attackCd: 0,
+      healCd: 0,
       harvestTimer: 0,
       cargo: 0,
       cargoKind: null,

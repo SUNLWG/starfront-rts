@@ -61,6 +61,16 @@ export function tryAttack(w: World, e: Entity, def: UnitDef, target: Entity): bo
   if (def.ranged) {
     w.cue(def.splash > 0 ? 'shootHeavy' : 'shoot');
     spawnProjectile(w, e, target, def.damage, def.splash, def.range);
+    const muzzleColor = def.faction === 'tessellate' ? '#8ff5ff' : '#ffce7a';
+    w.effects.push({
+      kind: 'muzzle',
+      x: e.x + Math.cos(e.facing) * e.radius * 1.3,
+      y: e.y + Math.sin(e.facing) * e.radius * 1.3,
+      age: 0,
+      life: 5,
+      size: def.splash > 0 ? 10 : 6,
+      color: muzzleColor,
+    });
   } else {
     w.cue('melee');
     w.damage(target, def.damage, e.owner);

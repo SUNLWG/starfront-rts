@@ -190,6 +190,7 @@ export function applySeparation(w: World, e: Entity): void {
 export function tickUnit(w: World, e: Entity): void {
   const def = unitDef(e.defId);
   if (e.attackCd > 0) e.attackCd--;
+  if (e.healCd > 0) e.healCd--;
   if (e.repathCd > 0) e.repathCd--;
 
   switch (e.order.kind) {
@@ -233,10 +234,34 @@ function doIdle(w: World, e: Entity, def: UnitDef): void {
     e.order.targetId = e.cargo > 0 ? -1 : e.nodeId;
     return;
   }
-  // Workers only shoot back; combat units pick fights in range.
   if (def.worker) return;
+  if (def.heals) { doHeal(w, e, def); return; }
   const target = acquireTarget(w, e, def, def.range + TILE * 2.5);
   if (target) tryAttack(w, e, def, target);
+}
+
+function doHeal(w: World, e: Entity, def: UnitDef): void {
+  if (e.healCd > 0) return;
+  const healRange = def.healRange ?? TILE * 3;
+  const healAmount = def.healAmount ?? 2;
+  const ids = w.near(e.x, e.y, healRange + e.radius);
+  let best: Entity | null = null;
+  let bestHpFrac = 1.0;
+  for (let i = 0; i < ids.length; i++) {
+    const other = w.byId.get(ids[i]);
+    if (!other || !other.alive || other.owner !== e.owner) continue;
+    if (other.kind !== EKind.Unit || other.id === e.id) continue;
+    const frac = other.hp / other.maxHp;
+    if (frac < 0.995 && frac < bestHpFrac) {
+      bestHpFrac = frac;
+      best = other;
+    }
+  }
+  if (!best) return;
+  e.facing = Math.atan2(best.y - e.y, best.x - e.x);
+  best.hp = Math.min(best.maxHp, best.hp + healAmount);
+  e.healCd = def.cooldown;
+  w.effects.push({ kind: 'heal', x: best.x, y: best.y - best.radius - 4, age: 0, life: 14, size: 5, color: '#44ff99' });
 }
 
 function doMove(w: World, e: Entity, def: UnitDef): void {

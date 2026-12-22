@@ -83,6 +83,7 @@ export interface Entity {
   repathCd: number;
   stuckTicks: number;
   attackCd: number;
+  healCd: number;
   /** Ticks remaining of the current harvest cycle. */
   harvestTimer: number;
   cargo: number;
@@ -131,7 +132,7 @@ export interface Projectile {
   alive: boolean;
 }
 
-export type EffectKind = 'hit' | 'explosion' | 'spark' | 'collapse';
+export type EffectKind = 'hit' | 'explosion' | 'spark' | 'collapse' | 'muzzle' | 'heal';
 
 export interface Effect {
   kind: EffectKind;

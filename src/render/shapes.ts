@@ -42,24 +42,40 @@ export function drawUnitShape(
     // ---- Vanguard Concord: angular, riveted, industrial --------------------
 
     case 'chevron': {
-      // Arrowhead hull
+      // Bipedal infantry — body + helmet + gun barrel pointing forward.
+      // Legs (back bottom)
+      ctx.fillStyle = pal.dim;
+      ctx.fillRect(-size * 0.52, size * 0.22, size * 0.26, size * 0.52);
+      ctx.fillRect(-size * 0.18, size * 0.22, size * 0.26, size * 0.52);
+      ctx.fillRect(-size * 0.52, -size * 0.74, size * 0.26, size * 0.52);
+      ctx.fillRect(-size * 0.18, -size * 0.74, size * 0.26, size * 0.52);
+      // Torso
+      ctx.fillStyle = pal.body;
       poly(ctx, [
-        [size * 1.25, 0],
-        [-size * 0.6, size * 0.85],
-        [-size * 0.2, 0],
-        [-size * 0.6, -size * 0.85],
+        [size * 0.6, size * 0.42],
+        [size * 0.6, -size * 0.42],
+        [-size * 0.14, -size * 0.52],
+        [-size * 0.52, -size * 0.3],
+        [-size * 0.52, size * 0.3],
+        [-size * 0.14, size * 0.52],
       ]);
       ctx.fill();
       ctx.stroke();
-      // Sensor dome (cockpit)
+      // Helmet / visor
+      ctx.fillStyle = pal.dim;
+      ctx.beginPath();
+      ctx.arc(size * 0.42, 0, size * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = pal.glow;
       ctx.beginPath();
-      ctx.arc(size * 0.52, 0, size * 0.2, 0, Math.PI * 2);
+      ctx.arc(size * 0.5, 0, size * 0.15, 0, Math.PI * 2);
       ctx.fill();
-      // Engine exhausts at rear
-      ctx.fillStyle = pal.dim;
-      ctx.fillRect(-size * 0.62, -size * 0.56, size * 0.22, size * 0.3);
-      ctx.fillRect(-size * 0.62, size * 0.26, size * 0.22, size * 0.3);
+      // Rifle barrel extending forward
+      ctx.fillStyle = pal.edge;
+      ctx.fillRect(size * 0.42, -size * 0.09, size * 0.78, size * 0.18);
+      // Barrel tip flash suppressor
+      ctx.fillRect(size * 1.1, -size * 0.13, size * 0.1, size * 0.26);
       break;
     }
 
@@ -87,33 +103,47 @@ export function drawUnitShape(
     }
 
     case 'bulk': {
-      // Slab-sided bruiser — hexagonal hull
+      // Heavy mech breacher — wide armoured body with extended arm-claws
+      // Arm/claw extensions forward
+      ctx.fillStyle = pal.dim;
+      ctx.fillRect(size * 0.3, -size * 0.95, size * 0.5, size * 0.4);
+      ctx.fillRect(size * 0.3, size * 0.55, size * 0.5, size * 0.4);
+      // Claw tips
+      ctx.fillStyle = pal.edge;
+      poly(ctx, [[size * 0.8, -size * 0.95], [size * 1.1, -size * 0.72], [size * 0.8, -size * 0.55]]);
+      ctx.fill();
+      poly(ctx, [[size * 0.8, size * 0.55], [size * 1.1, size * 0.72], [size * 0.8, size * 0.95]]);
+      ctx.fill();
+      // Main body
+      ctx.fillStyle = pal.body;
+      ctx.strokeStyle = pal.edge;
+      ctx.lineWidth = Math.max(1, size * 0.16);
       poly(ctx, [
-        [size * 0.95, size * 0.5],
-        [size * 0.95, -size * 0.5],
-        [size * 0.2, -size * 0.95],
-        [-size * 0.85, -size * 0.75],
-        [-size * 0.85, size * 0.75],
-        [size * 0.2, size * 0.95],
+        [size * 0.7, size * 0.52],
+        [size * 0.7, -size * 0.52],
+        [0, -size * 0.95],
+        [-size * 0.85, -size * 0.72],
+        [-size * 0.85, size * 0.72],
+        [0, size * 0.95],
       ]);
       ctx.fill();
       ctx.stroke();
-      // Turret dome
+      // Chest plate / core
       ctx.fillStyle = pal.dim;
-      ctx.strokeStyle = pal.edge;
-      ctx.lineWidth = size * 0.12;
       ctx.beginPath();
-      ctx.arc(size * 0.1, 0, size * 0.46, 0, Math.PI * 2);
+      ctx.arc(size * 0.1, 0, size * 0.42, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Barrel
-      ctx.fillStyle = pal.edge;
-      ctx.fillRect(size * 0.1, -size * 0.1, size * 0.92, size * 0.2);
-      // Rivet dots on hull flanks
+      // Core glow
       ctx.fillStyle = pal.glow;
-      for (const [rx, ry] of [[-0.5, 0.58], [-0.6, -0.42], [0.45, 0.72]] as [number, number][]) {
+      ctx.beginPath();
+      ctx.arc(size * 0.1, 0, size * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Rivet dots
+      ctx.fillStyle = pal.glow;
+      for (const [rx, ry] of [[-0.5, 0.58], [-0.6, -0.42], [0.4, 0.72]] as [number, number][]) {
         ctx.beginPath();
-        ctx.arc(rx * size, ry * size, size * 0.09, 0, Math.PI * 2);
+        ctx.arc(rx * size, ry * size, size * 0.08, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
@@ -278,6 +308,65 @@ export function drawUnitShape(
       ctx.fill();
       break;
     }
+
+    case 'medic': {
+      // Circular body with cross symbol — Concord support unit
+      ctx.fillStyle = pal.dim;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.95, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Cross arms
+      ctx.fillStyle = '#e8fff4';
+      ctx.fillRect(-size * 0.22, -size * 0.72, size * 0.44, size * 1.44);
+      ctx.fillRect(-size * 0.72, -size * 0.22, size * 1.44, size * 0.44);
+      // Forward visor/sensor
+      ctx.fillStyle = pal.glow;
+      ctx.beginPath();
+      ctx.arc(size * 0.5, 0, size * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      // Small medical pack behind
+      ctx.fillStyle = pal.edge;
+      ctx.fillRect(-size * 0.9, -size * 0.3, size * 0.4, size * 0.6);
+      break;
+    }
+
+    case 'specter': {
+      // Elongated phase crystal — Tessellate infiltrator
+      poly(ctx, [
+        [size * 1.4, 0],
+        [size * 0.3, size * 0.5],
+        [-size * 0.9, size * 0.3],
+        [-size * 1.0, 0],
+        [-size * 0.9, -size * 0.3],
+        [size * 0.3, -size * 0.5],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+      // Phase shimmer inner glow
+      ctx.fillStyle = pal.glow;
+      poly(ctx, [
+        [size * 1.0, 0],
+        [size * 0.1, size * 0.26],
+        [-size * 0.55, 0],
+        [size * 0.1, -size * 0.26],
+      ]);
+      ctx.fill();
+      // Phase trail streaks at rear
+      ctx.strokeStyle = pal.glow + 'aa';
+      ctx.lineWidth = size * 0.07;
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(-size * 0.85, i * size * 0.18);
+        ctx.lineTo(-size * 1.5, i * size * 0.28);
+        ctx.stroke();
+      }
+      // Forward crystal tip
+      ctx.fillStyle = '#ffffff';
+      poly(ctx, [[size * 1.4, 0], [size * 1.05, size * 0.14], [size * 1.05, -size * 0.14]]);
+      ctx.fill();
+      break;
+    }
   }
 }
 
@@ -438,30 +527,60 @@ export function drawResourceShape(
   const scale = 0.55 + 0.45 * remaining;
 
   if (kind === 'scrap') {
-    ctx.fillStyle = fill;
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + 0.6;
+    // SC-style mineral cluster — 4 angular chunks arranged around a center.
+    const angles = [0.3, 1.4, 2.5, 3.9];
+    const sizes  = [0.72, 0.60, 0.68, 0.55];
+    for (let i = 0; i < 4; i++) {
+      const a = angles[i];
+      const dist = i < 2 ? radius * 0.3 : radius * 0.18;
       ctx.save();
-      ctx.translate(Math.cos(a) * radius * 0.34, Math.sin(a) * radius * 0.34);
-      ctx.rotate(a * 1.7);
-      const s = radius * 0.62 * scale;
+      ctx.translate(Math.cos(a) * dist, Math.sin(a) * dist);
+      ctx.rotate(a * 1.3);
+      const s = radius * sizes[i] * scale;
+      ctx.fillStyle = fill;
       poly(ctx, [
-        [-s, s * 0.6],
         [0, -s],
-        [s, s * 0.6],
+        [s * 0.65, -s * 0.1],
+        [s * 0.5, s * 0.75],
+        [-s * 0.5, s * 0.75],
+        [-s * 0.65, -s * 0.1],
       ]);
       ctx.fill();
       ctx.stroke();
+      // Highlight face
+      ctx.fillStyle = edge;
+      poly(ctx, [[0, -s], [s * 0.65, -s * 0.1], [s * 0.1, s * 0.2]]);
+      ctx.fill();
       ctx.restore();
     }
   } else {
-    const pulse = 0.85 + Math.sin(phase) * 0.15;
+    // Glowing lumen vent — pulsing concentric hexagons like vespene geyser.
+    const pulse = 0.88 + Math.sin(phase) * 0.12;
+    // Outer glow halo
+    ctx.globalAlpha = 0.22 + Math.sin(phase * 1.3) * 0.08;
+    ctx.fillStyle = edge;
+    ngon(ctx, radius * scale * pulse * 1.35, 6, Math.PI / 6);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    // Main body
     ctx.fillStyle = fill;
     ngon(ctx, radius * scale * pulse, 6, Math.PI / 6);
     ctx.fill();
     ctx.stroke();
+    // Mid ring
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 1.2;
+    ngon(ctx, radius * 0.65 * scale * pulse, 6, Math.PI / 6);
+    ctx.stroke();
+    // Core
     ctx.fillStyle = edge;
-    ngon(ctx, radius * 0.42 * scale * pulse, 6, Math.PI / 6);
+    ngon(ctx, radius * 0.38 * scale * pulse, 6, Math.PI / 6);
     ctx.fill();
+    // Inner bright core
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.6 + Math.sin(phase * 1.7) * 0.3;
+    ngon(ctx, radius * 0.16 * scale, 6, Math.PI / 6);
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
 }
