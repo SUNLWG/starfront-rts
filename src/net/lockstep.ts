@@ -46,6 +46,16 @@ export class LockstepNet {
     this.localPid = localPid;
     this.humanPids = [...humanPids].sort((a, b) => a - b);
     this.buffer = buffer;
+
+    // Seed the opening ticks as empty for everyone.
+    //
+    // Input is stamped `buffer` ticks ahead, so the very first commit targets
+    // tick `buffer` and nobody ever sends a frame for ticks 0..buffer-1 — no
+    // player could have issued a command before the match began. Without this
+    // the match deadlocks on tick 0 waiting for input that will never exist.
+    for (let t = 0; t < buffer; t++) {
+      for (const pid of this.humanPids) this.store(t, pid, []);
+    }
   }
 
   /** True when this client is the only human — no waiting, no buffering. */

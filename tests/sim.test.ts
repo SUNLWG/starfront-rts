@@ -996,3 +996,127 @@ describe('AI relocation', () => {
     expect(hq.mobility, 'AI packed up a perfectly good base').toBe('anchored');
   });
 });
+
+/**
+ * Drives two complete, independent clients through the real lockstep layer,
+ * wired to each other by an in-memory transport. This is the closest thing to
+ * an actual two-machine match that can run deterministically in a test: both
+ * sides own a separate World, see only each other's input frames, and have to
+ * arrive at identical state.
+ */
+describe('two-client lockstep', () => {
+  const roster = [
+    { id: 1 as PlayerId, faction: 'wayfarer' as FactionId, team: 1, isAI: false },
+    { id: 2 as PlayerId, faction: 'concord' as FactionId, team: 2, isAI: false },
+    // An AI slot too: its decisions must be reproduced locally on both
+    // clients, never transmitted.
+    { id: 3 as PlayerId, faction: 'tessellate' as FactionId, team: 2, isAI: true },
+  ];
+
+  class Client {
+    world = createMatch({ seed: 777777, players: roster });
+    net: LockstepNet;
+    ais: AiController[];
+    peer: Client | null = null;
+    /** Frames held back to simulate latency. */
+    private inFlight: Array<{ at: number; frame: ReturnType<LockstepNet['commit']> }> = [];
+
+    constructor(pid: PlayerId, private latencyTicks: number) {
+      this.net = new LockstepNet(pid, [1, 2], 4);
+      this.ais = roster.filter((s) => s.isAI).map((s) => new AiController(s.id, 'veteran'));
+    }
+
+    submit(cmd: GameCommand): void {
+      this.net.submit(cmd);
+    }
+
+    /** Returns false if the client had to stall waiting for its peer. */
+    tick(now: number): boolean {
+      // Deliver anything whose latency has elapsed.
+      this.inFlight = this.inFlight.filter((m) => {
+        if (m.at > now) return true;
+        this.net.receive(m.frame);
+        return false;
+      });
+
+      const t = this.world.tick;
+      const frame = this.net.commit(t);
+      this.peer?.inFlight.push({ at: now + this.latencyTicks, frame });
+
+      if (!this.net.canAdvance(t)) return false;
+      for (const input of this.net.drain(t)) {
+        for (const cmd of input.cmds) applyCommand(this.world, input.pid, cmd);
+      }
+      stepWorld(this.world, this.ais);
+      return true;
+    }
+  }
+
+  it('keeps two clients in sync across a full match with latency', () => {
+    const a = new Client(1, 3);
+    const b = new Client(2, 3);
+    a.peer = b;
+    b.peer = a;
+
+    const hqA = a.world.entities.find((e) => e.owner === 1 && e.defId === 'caravan')!;
+    const hqB = b.world.entities.find((e) => e.owner === 1 && e.defId === 'caravan')!;
+    expect(hqA.id, 'both worlds must allocate the same ids').toBe(hqB.id);
+    a.world.players[1].lumen = 400;
+    b.world.players[1].lumen = 400;
+
+    let stalls = 0;
+    for (let now = 0; now < 1200; now++) {
+      // Each client issues its OWN commands; neither knows the other's plans.
+      if (now === 20) {
+        const ids = a.world.entities
+          .filter((e) => e.owner === 1 && e.kind === EKind.Unit)
+          .map((e) => e.id);
+        a.submit({ k: 'order', ids, x: hqA.x + 300, y: hqA.y + 200, targetId: -1, attackMove: true });
+      }
+      if (now === 35) {
+        const theirHq = b.world.entities.find((e) => e.owner === 2 && e.kind === EKind.Building)!;
+        b.submit({ k: 'train', bid: theirHq.id, unit: 'drone' });
+      }
+      // A mobile-HQ cycle, which mutates the shared grid — the riskiest
+      // command for divergence.
+      if (now === 60) a.submit({ k: 'pack', bid: hqA.id });
+      if (now === 400) a.submit({ k: 'relocate', bid: hqA.id, x: hqA.x, y: hqA.y + 24 * 6 });
+
+      const okA = a.tick(now);
+      const okB = b.tick(now);
+      if (!okA || !okB) stalls++;
+    }
+
+    // Both clients must have advanced the same number of ticks...
+    expect(a.world.tick).toBe(b.world.tick);
+    expect(a.world.tick).toBeGreaterThan(900);
+    // ...and landed on bit-identical worlds.
+    expect(worldChecksum(a.world)).toBe(worldChecksum(b.world));
+    // Including the shared grid the mobile HQ rewrote.
+    expect([...a.world.grid.blocked].join('')).toBe([...b.world.grid.blocked].join(''));
+    // The AI slot was never transmitted, yet both sides built the same army.
+    expect(a.world.players[3].unitsBuilt).toBe(b.world.players[3].unitsBuilt);
+    expect(a.world.players[3].unitsBuilt).toBeGreaterThan(0);
+  });
+
+  it('stalls rather than desyncing when a peer goes quiet', () => {
+    const a = new Client(1, 1);
+    const b = new Client(2, 1);
+    a.peer = b;
+    b.peer = a;
+
+    for (let now = 0; now < 60; now++) { a.tick(now); b.tick(now); }
+    const tickWhenCut = a.world.tick;
+
+    // B goes silent: A keeps trying but must refuse to advance.
+    a.peer = null;
+    b.peer = null;
+    for (let now = 60; now < 200; now++) a.tick(now);
+    expect(a.world.tick, 'A ran ahead without its peer').toBeLessThanOrEqual(tickWhenCut + 4);
+
+    // Declaring B dropped releases the brake.
+    a.net.drop(2);
+    for (let now = 200; now < 260; now++) a.tick(now);
+    expect(a.world.tick).toBeGreaterThan(tickWhenCut + 10);
+  });
+});
