@@ -640,6 +640,37 @@ export class Renderer {
       ctx.lineWidth = 2;
       ctx.strokeRect(bx - w / 2 - 3, by - h / 2 - 3, w + 6, h + 6);
       ctx.restore();
+
+      // Rally line. Players set these and then have no way to see where they
+      // point, which makes a mis-set rally invisible until units start walking
+      // somewhere surprising.
+      const rallySet = Math.hypot(e.rallyX - e.x, e.rallyY - e.y) > TILE;
+      if (def.produces.length > 0 && rallySet && e.owner === view.pid) {
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        ctx.strokeStyle = pal.glow;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(e.rallyX, e.rallyY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Flag at the far end.
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = pal.glow;
+        ctx.beginPath();
+        ctx.arc(e.rallyX, e.rallyY, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(e.rallyX, e.rallyY - 3);
+        ctx.lineTo(e.rallyX, e.rallyY - 14);
+        ctx.lineTo(e.rallyX + 9, e.rallyY - 11);
+        ctx.lineTo(e.rallyX, e.rallyY - 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     const damaged = e.hp < e.maxHp;
