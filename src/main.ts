@@ -1054,7 +1054,11 @@ function boot(): void {
     const icon = document.createElement('span');
     icon.className = `faction-icon ${id}`;
     icon.setAttribute('aria-hidden', 'true');
-    card.append(icon, FACTIONS[id].name);
+    const sp = FACTIONS[id].specialty;
+    const perk = document.createElement('small');
+    perk.className = 'faction-perk';
+    perk.textContent = `${sp.name}: ${sp.text}`;
+    card.append(icon, FACTIONS[id].name, perk);
     choice.append(radio, card);
     factions.append(choice);
   }

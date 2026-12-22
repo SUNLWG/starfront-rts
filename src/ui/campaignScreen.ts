@@ -141,6 +141,10 @@ export class CampaignScreen {
         <b>Objective</b>
         <span>${escapeHtml(m.objective.text)}</span>
       </div>
+      <div class="b-objective">
+        <b>${escapeHtml(faction.specialty.name)}</b>
+        <span>${escapeHtml(faction.specialty.text)}</span>
+      </div>
       <div class="b-meta">
         <span>Map · ${escapeHtml(m.mapType)}</span>
         <span>Rivals · ${m.enemies.length}</span>

@@ -1389,6 +1389,19 @@ export interface FactionInfo {
   style: FactionStyle;
   /** Weapon muzzle-flash tint. */
   muzzle: string;
+  /** The passive that sets the faction's style of play. */
+  specialty: FactionSpecialty;
+}
+
+export interface FactionSpecialty {
+  name: string;
+  text: string;
+  /** Fraction of incoming damage structures shrug off (0 = none). */
+  structureDamageCut: number;
+  /** Fraction of max HP restored per second once out of combat (0 = none). */
+  regenPerSec: number;
+  /** Multiplier on ground-unit speed. */
+  groundSpeed: number;
 }
 
 export const FACTIONS: Record<FactionId, FactionInfo> = {
@@ -1408,6 +1421,13 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     dark: '#6d3f10',
     style: 'industrial',
     muzzle: '#ffce7a',
+    specialty: {
+      name: 'Bulwark Doctrine',
+      text: 'Structures take 25% less damage.',
+      structureDamageCut: 0.25,
+      regenPerSec: 0,
+      groundSpeed: 1,
+    },
   },
   tessellate: {
     id: 'tessellate',
@@ -1425,6 +1445,13 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     dark: '#114a56',
     style: 'crystal',
     muzzle: '#8ff5ff',
+    specialty: {
+      name: 'Lattice Mending',
+      text: 'Units and structures regenerate after 5 seconds out of combat.',
+      structureDamageCut: 0,
+      regenPerSec: 0.015,
+      groundSpeed: 1,
+    },
   },
   wayfarer: {
     id: 'wayfarer',
@@ -1442,6 +1469,13 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     dark: '#4a5312',
     style: 'nomad',
     muzzle: '#e2f59a',
+    specialty: {
+      name: 'Open Road',
+      text: 'Ground units move 12% faster.',
+      structureDamageCut: 0,
+      regenPerSec: 0,
+      groundSpeed: 1.12,
+    },
   },
 };
 

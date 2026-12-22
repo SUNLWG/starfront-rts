@@ -1398,3 +1398,42 @@ describe('air units', () => {
     expect(air.hp).toBe(unitDef('kite').hp);
   });
 });
+
+describe('faction specialties', () => {
+  it('lets Concord structures shrug off a quarter of incoming damage', () => {
+    const w = duel(5, 'concord', 'tessellate');
+    const mine = w.spawnBuilding('forge', 1, 20, 20, true);
+    const theirs = w.spawnBuilding('crucible', 2, 30, 30, true);
+    const before = [mine.hp, theirs.hp];
+    const hit = 40 + buildingDef('forge').armor;
+    w.damage(mine, hit, 2);
+    w.damage(theirs, 40 + buildingDef('crucible').armor, 1);
+    expect(before[0] - mine.hp).toBe(30);
+    expect(before[1] - theirs.hp).toBe(40);
+  });
+
+  it('regenerates Tessellate units only once they are out of combat', () => {
+    const w = duel(6, 'tessellate', 'concord');
+    const u = w.spawnUnit('shard', 1, 10 * TILE, 10 * TILE);
+    w.damage(u, 50, 2);
+    const hurt = u.hp;
+    for (let i = 0; i < 30 * 3; i++) stepWorld(w, []);
+    expect(u.hp, 'no regen within 5s of a hit').toBe(hurt);
+    for (let i = 0; i < 30 * 6; i++) stepWorld(w, []);
+    expect(u.hp).toBeGreaterThan(hurt);
+  });
+
+  it('moves Wayfarer ground units faster than an identical-speed rival', () => {
+    const run = (f: FactionId, unit: string) => {
+      const w = duel(7, f, f === 'wayfarer' ? 'concord' : 'wayfarer');
+      for (const e of w.entities) if (e.kind === EKind.Unit) w.kill(e);
+      const x = 20 * TILE, y = Math.floor(w.grid.h / 2) * TILE;
+      const u = w.spawnUnit(unit, 1, x, y);
+      u.x = x; u.y = y;
+      applyCommand(w, 1, { k: 'order', ids: [u.id], x: x + 40 * TILE, y, targetId: -1, attackMove: false });
+      for (let i = 0; i < 30; i++) stepWorld(w, []);
+      return (u.x - x) / unitDef(unit).speed;
+    };
+    expect(run('wayfarer', 'drifter') / run('concord', 'lancer')).toBeGreaterThan(1.08);
+  });
+});

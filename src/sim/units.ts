@@ -121,8 +121,10 @@ function nudge(w: World, e: Entity, def: { speed: number; flying?: boolean }, tx
   const d = Math.hypot(dx, dy);
   if (d < 0.0001) return false;
 
-  const terrainMul = w.grid.speedMul(worldToTile(e.x), worldToTile(e.y));
-  const step = def.speed * DT * terrainMul;
+  const terrainMul = def.flying ? 1 : w.grid.speedMul(worldToTile(e.x), worldToTile(e.y));
+  const factionMul =
+    !def.flying && e.kind === EKind.Unit && e.owner !== 0 ? w.factionOf(e.owner).specialty.groundSpeed : 1;
+  const step = def.speed * DT * terrainMul * factionMul;
   const nx = e.x + (dx / d) * Math.min(step, d);
   const ny = e.y + (dy / d) * Math.min(step, d);
 

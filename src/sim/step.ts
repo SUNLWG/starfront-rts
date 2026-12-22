@@ -5,7 +5,7 @@ import { tickBuildingWeapons, tickProjectiles } from './combat';
 import { FOG_INTERVAL, updateFog } from './fog';
 import { tickMobile } from './mobile';
 import { tickBuilding } from './production';
-import { EKind } from './types';
+import { EKind, TICK_RATE } from './types';
 import type { PlayerId } from './types';
 import { applySeparation, tickUnit } from './units';
 import type { World } from './world';
@@ -51,6 +51,8 @@ export function stepWorld(w: World, ais: AiController[]): void {
       tickBuildingWeapons(w, e);
     }
   }
+
+  if (w.tick % TICK_RATE === 0) applyRegeneration(w);
 
   // Separation runs after movement so pushes resolve against final positions.
   for (const e of w.entities) {
@@ -134,4 +136,16 @@ export function armyValue(w: World, pid: PlayerId): number {
     }
   }
   return Math.round(total);
+}
+
+/** Faction regeneration: a slice of max HP each second once out of combat. */
+function applyRegeneration(w: World): void {
+  const quiet = TICK_RATE * 5;
+  for (const e of w.entities) {
+    if (!e.alive || e.owner === 0 || e.kind === EKind.Resource) continue;
+    if (e.hp >= e.maxHp || e.underConstruction) continue;
+    const rate = w.factionOf(e.owner).specialty.regenPerSec;
+    if (rate <= 0 || w.tick - e.lastHitTick < quiet) continue;
+    e.hp = Math.min(e.maxHp, e.hp + Math.max(1, Math.round(e.maxHp * rate)));
+  }
 }

@@ -180,6 +180,7 @@ export class World {
       facing: 0,
       hp: 1,
       maxHp: 1,
+      lastHitTick: -1_000_000,
       order: idleOrder(),
       path: [],
       pathIdx: 0,
@@ -414,8 +415,13 @@ export class World {
           ? buildingDef(target.defId).armor
           : 0;
     const techBonus = target.owner !== 0 ? this.players[target.owner].techArmor : 0;
-    const dealt = Math.max(1, amount - baseArmor - techBonus);
+    let dealt = Math.max(1, amount - baseArmor - techBonus);
+    if (target.kind === EKind.Building && target.owner !== 0) {
+      const cut = this.factionOf(target.owner).specialty.structureDamageCut;
+      if (cut > 0) dealt = Math.max(1, Math.round(dealt * (1 - cut)));
+    }
     target.hp -= dealt;
+    target.lastHitTick = this.tick;
     // Floating combat text is the most numerous effect by far, so it yields
     // first when a big battle fills the queue. The check is on simulation
     // state, so every client drops the same ones.

@@ -88,6 +88,8 @@ export interface Entity {
 
   hp: number;
   maxHp: number;
+  /** Tick this entity last took damage; drives out-of-combat regeneration. */
+  lastHitTick: number;
 
   // --- units ---
   order: Order;
