@@ -195,6 +195,12 @@ export class World {
       queue: [],
       rallyX: x,
       rallyY: y,
+      // This is the only entity construction site, so both fields are total.
+      // If either were left undefined, `mobility !== 'anchored'` would be true
+      // for everything and every drop-off, supply source and production
+      // building in the game would quietly switch off.
+      mobility: 'anchored',
+      phaseTimer: 0,
       tileX: 0,
       tileY: 0,
       tileW: 0,
@@ -300,7 +306,11 @@ export class World {
 
   sightOf(e: Entity): number {
     if (e.kind === EKind.Unit) return unitDef(e.defId).sight;
-    if (e.kind === EKind.Building) return buildingDef(e.defId).sight;
+    if (e.kind === EKind.Building) {
+      const def = buildingDef(e.defId);
+      if (e.mobility !== 'anchored' && def.mobile) return def.sight * def.mobile.sightMul;
+      return def.sight;
+    }
     return 0;
   }
 
@@ -315,6 +325,7 @@ export class World {
     for (const e of this.entities) {
       if (!e.alive || e.owner !== owner || e.kind !== EKind.Building) continue;
       if (e.underConstruction) continue;
+      if (e.mobility !== 'anchored') continue;
       if (!buildingDef(e.defId).dropOff) continue;
       const d = dist(e.x, e.y, x, y);
       if (d < bestD) {
@@ -378,6 +389,7 @@ export class World {
       if (e.kind === EKind.Unit && e.owner !== 0) {
         this.players[e.owner].supplyUsed += unitDef(e.defId).supply;
       } else if (e.kind === EKind.Building && e.owner !== 0 && !e.underConstruction) {
+        if (e.mobility !== 'anchored') continue;
         this.players[e.owner].supplyCap += buildingDef(e.defId).supplyAdd;
       }
     }
@@ -392,7 +404,11 @@ export class World {
   damage(target: Entity, amount: number, _source: Owner): void {
     if (!target.alive || target.kind === EKind.Resource) return;
     const baseArmor =
-      target.kind === EKind.Unit ? unitDef(target.defId).armor : buildingDef(target.defId).armor;
+      target.kind === EKind.Unit
+        ? unitDef(target.defId).armor
+        : target.mobility === 'anchored'
+          ? buildingDef(target.defId).armor
+          : 0;
     const techBonus = target.owner !== 0 ? this.players[target.owner].techArmor : 0;
     const dealt = Math.max(1, amount - baseArmor - techBonus);
     target.hp -= dealt;
@@ -420,7 +436,13 @@ export class World {
     e.hp = 0;
 
     if (e.kind === EKind.Building) {
-      this.grid.setBlocked(e.tileX, e.tileY, e.tileW, e.tileH, false);
+      // A structure killed mid-walk holds no footprint — its tiles were
+      // released when it packed up, and by now another building may stand
+      // there. Unblocking them here would silently punch a hole in the grid
+      // under someone else's base.
+      if (e.mobility !== 'walking') {
+        this.grid.setBlocked(e.tileX, e.tileY, e.tileW, e.tileH, false);
+      }
       this.cue('collapse');
       this.effects.push({
         kind: 'collapse',

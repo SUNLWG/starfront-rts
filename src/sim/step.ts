@@ -3,6 +3,7 @@ import { AI_INTERVAL } from './ai';
 import type { AiController } from './ai';
 import { tickBuildingWeapons, tickProjectiles } from './combat';
 import { FOG_INTERVAL, updateFog } from './fog';
+import { tickMobile } from './mobile';
 import { tickBuilding } from './production';
 import { EKind } from './types';
 import type { PlayerId } from './types';
@@ -45,6 +46,7 @@ export function stepWorld(w: World, ais: AiController[]): void {
     if (e.kind === EKind.Unit) {
       tickUnit(w, e);
     } else if (e.kind === EKind.Building) {
+      tickMobile(w, e);
       tickBuilding(w, e);
       tickBuildingWeapons(w, e);
     }

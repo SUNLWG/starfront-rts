@@ -79,6 +79,26 @@ export interface BuildingAttack {
   splash: number;
 }
 
+/**
+ * Lets a structure pack up and walk to a new site.
+ *
+ * The real cost is downtime, not resources: while mobile it trains nothing,
+ * accepts no cargo and supplies nothing, so if it is the player's only
+ * drop-off the whole mining line idles for the trip. Unpacking is slower than
+ * packing on purpose — bailing out of a bad position is cheap, committing to a
+ * new one is slow and exposed.
+ */
+export interface MobileSpec {
+  packTicks: number;
+  unpackTicks: number;
+  /** World units per second while walking. */
+  speed: number;
+  costScrap: number;
+  costLumen: number;
+  /** Sight multiplier while not anchored, so it is not a free armoured scout. */
+  sightMul: number;
+}
+
 export interface BuildingDef {
   id: string;
   name: string;
@@ -100,6 +120,8 @@ export interface BuildingDef {
   /** defId of a completed structure required before this can be placed. */
   requires: string | null;
   attack: BuildingAttack | null;
+  /** Set when the structure can pack up and relocate; null for everything else. */
+  mobile: MobileSpec | null;
   hotkey: string;
   blurb: string;
 }
@@ -372,6 +394,7 @@ const CONCORD_BUILDINGS: BuildingDef[] = [
     produces: ['drone'],
     requires: null,
     attack: null,
+    mobile: null,
     hotkey: 'D',
     blurb: 'Trains drones, accepts cargo, grants 10 supply.',
   },
@@ -394,6 +417,7 @@ const CONCORD_BUILDINGS: BuildingDef[] = [
     produces: [],
     requires: null,
     attack: null,
+    mobile: null,
     hotkey: 'E',
     blurb: 'Grants 8 supply.',
   },
@@ -416,6 +440,7 @@ const CONCORD_BUILDINGS: BuildingDef[] = [
     produces: ['lancer', 'scorcher', 'raider'],
     requires: null,
     attack: null,
+    mobile: null,
     hotkey: 'F',
     blurb: 'Trains lancers, scorchers, and raiders.',
   },
@@ -438,6 +463,7 @@ const CONCORD_BUILDINGS: BuildingDef[] = [
     produces: ['warden', 'medic', 'juggernaut', 'concord_wpn', 'concord_arm'],
     requires: 'forge',
     attack: null,
+    mobile: null,
     hotkey: 'C',
     blurb: 'Trains wardens, medics, and juggernauts. Researches upgrades. Requires a Forge.',
   },
@@ -460,6 +486,7 @@ const CONCORD_BUILDINGS: BuildingDef[] = [
     produces: [],
     requires: 'forge',
     attack: { damage: 14, range: t(6.5), cooldown: 22, splash: 0 },
+    mobile: null,
     hotkey: 'B',
     blurb: 'Automated gun emplacement. Requires a Forge.',
   },
@@ -985,6 +1012,17 @@ const WAYFARER_BUILDINGS: BuildingDef[] = [
     produces: ['porter'],
     requires: null,
     attack: null,
+    // 75 lumen is the real gate: STARTING_LUMEN is 0, so a Caravan cannot
+    // pack up until a vent has been worked. That keeps the ability out of
+    // the opening entirely without needing an artificial tech prerequisite.
+    mobile: {
+      packTicks: sec(5),
+      unpackTicks: sec(7),
+      speed: 36,
+      costScrap: 0,
+      costLumen: 75,
+      sightMul: 0.6,
+    },
     hotkey: 'D',
     blurb: 'Trains porters, accepts cargo, grants 10 supply. Can pack up and walk.',
   },
@@ -1007,6 +1045,7 @@ const WAYFARER_BUILDINGS: BuildingDef[] = [
     produces: [],
     requires: null,
     attack: null,
+    mobile: null,
     hotkey: 'E',
     blurb: 'Grants 8 supply.',
   },
@@ -1029,6 +1068,7 @@ const WAYFARER_BUILDINGS: BuildingDef[] = [
     produces: ['drifter', 'rambler', 'skipper'],
     requires: null,
     attack: null,
+    mobile: null,
     hotkey: 'F',
     blurb: 'Builds drifters, ramblers, and skippers.',
   },
@@ -1051,6 +1091,7 @@ const WAYFARER_BUILDINGS: BuildingDef[] = [
     produces: ['lofter', 'tinker', 'braceback', 'wayfarer_wpn', 'wayfarer_arm'],
     requires: 'workshop',
     attack: null,
+    mobile: null,
     hotkey: 'C',
     blurb: 'Builds lofters, tinkers, and bracebacks. Researches upgrades. Requires a Workshop.',
   },
@@ -1073,6 +1114,7 @@ const WAYFARER_BUILDINGS: BuildingDef[] = [
     produces: [],
     requires: 'workshop',
     attack: { damage: 13, range: t(6.75), cooldown: 21, splash: 0 },
+    mobile: null,
     hotkey: 'B',
     blurb: 'Staked autogun. Requires a Workshop.',
   },
@@ -1098,6 +1140,7 @@ const TESSELLATE_BUILDINGS: BuildingDef[] = [
     produces: ['mote'],
     requires: null,
     attack: null,
+    mobile: null,
     hotkey: 'D',
     blurb: 'Grows motes, accepts cargo, grants 10 supply.',
   },
@@ -1120,6 +1163,7 @@ const TESSELLATE_BUILDINGS: BuildingDef[] = [
     produces: [],
     requires: null,
     attack: null,
+    mobile: null,
     hotkey: 'E',
     blurb: 'Grants 8 supply.',
   },
@@ -1142,6 +1186,7 @@ const TESSELLATE_BUILDINGS: BuildingDef[] = [
     produces: ['shard', 'prism', 'phantom'],
     requires: null,
     attack: null,
+    mobile: null,
     hotkey: 'F',
     blurb: 'Grows shards, prisms, and phantoms.',
   },
@@ -1164,6 +1209,7 @@ const TESSELLATE_BUILDINGS: BuildingDef[] = [
     produces: ['obelisk', 'specter', 'sentinel', 'tessellate_wpn', 'tessellate_arm'],
     requires: 'crucible',
     attack: null,
+    mobile: null,
     hotkey: 'C',
     blurb: 'Grows obelisks, specters, and sentinels. Researches upgrades. Requires a Crucible.',
   },
@@ -1186,6 +1232,7 @@ const TESSELLATE_BUILDINGS: BuildingDef[] = [
     produces: [],
     requires: 'crucible',
     attack: { damage: 13, range: t(7), cooldown: 20, splash: 0 },
+    mobile: null,
     hotkey: 'B',
     blurb: 'Automated lattice turret. Requires a Crucible.',
   },

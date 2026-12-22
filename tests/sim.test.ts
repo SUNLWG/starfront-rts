@@ -14,6 +14,7 @@ import { applyCommand } from '../src/sim/commands';
 import type { GameCommand } from '../src/sim/commands';
 import { ChecksumLedger, worldChecksum } from '../src/sim/checksum';
 import { LockstepNet } from '../src/net/lockstep';
+import { acquireTarget } from '../src/sim/combat';
 import { BUILDING_DEFS, FACTIONS, FACTION_IDS, UNIT_DEFS, buildingDef, opposingFaction, unitDef } from '../src/sim/defs';
 
 /** Two players on opposing teams — the shape most of these tests assume. */
@@ -736,5 +737,216 @@ describe('lockstep', () => {
     const v = ledger.record(60, 2, worldChecksum(w2));
     expect(v.desynced).toBe(true);
     expect(ledger.firstBadTick).toBe(60);
+  });
+});
+
+describe('mobile headquarters', () => {
+  const wayfarer = (seed = 4242) =>
+    createMatch({
+      seed,
+      players: [
+        { id: 1, faction: 'wayfarer', team: 1, isAI: false },
+        { id: 2, faction: 'concord', team: 2, isAI: false },
+      ],
+    });
+  const caravanOf = (w: ReturnType<typeof wayfarer>) =>
+    w.entities.find((e) => e.owner === 1 && e.defId === 'caravan')!;
+  const blockedAt = (w: ReturnType<typeof wayfarer>, tx: number, ty: number) =>
+    w.grid.blocked[w.grid.idx(tx, ty)] === 1;
+
+  it('only the Wayfarer HQ can pack up', () => {
+    expect(buildingDef('caravan').mobile).toBeTruthy();
+    expect(buildingDef('depot').mobile).toBeNull();
+    expect(buildingDef('seedcore').mobile).toBeNull();
+  });
+
+  it('refuses to pack without the lumen to pay for it', () => {
+    const w = wayfarer();
+    const hq = caravanOf(w);
+    expect(w.players[1].lumen).toBe(0); // nobody starts with lumen
+    expect(applyCommand(w, 1, { k: 'pack', bid: hq.id }).ok).toBe(false);
+    expect(hq.mobility).toBe('anchored');
+  });
+
+  it('holds its footprint while packing, and releases exactly its own tiles', () => {
+    const w = wayfarer();
+    const hq = caravanOf(w);
+    w.players[1].lumen = 500;
+    const { tileX, tileY, tileW, tileH } = hq;
+
+    applyCommand(w, 1, { k: 'pack', bid: hq.id });
+    expect(hq.mobility).toBe('packing');
+    // Still blocked mid-pack, so nobody can wall it in.
+    expect(blockedAt(w, tileX, tileY)).toBe(true);
+
+    for (let i = 0; i < buildingDef('caravan').mobile!.packTicks + 2; i++) stepWorld(w, []);
+    expect(hq.mobility).toBe('walking');
+    for (let y = tileY; y < tileY + tileH; y++) {
+      for (let x = tileX; x < tileX + tileW; x++) {
+        expect(blockedAt(w, x, y), `tile ${x},${y} should be free`).toBe(false);
+      }
+    }
+  });
+
+  it('stops being a drop-off and stops supplying while mobile', () => {
+    const w = wayfarer();
+    const hq = caravanOf(w);
+    w.players[1].lumen = 500;
+    const capBefore = w.players[1].supplyCap;
+    expect(w.nearestDropOff(1, hq.x, hq.y)?.id).toBe(hq.id);
+
+    applyCommand(w, 1, { k: 'pack', bid: hq.id });
+    stepWorld(w, []);
+    expect(w.nearestDropOff(1, hq.x, hq.y)).toBeNull();
+    expect(w.players[1].supplyCap).toBe(capBefore - 10);
+  });
+
+  it('freezes the production queue instead of refunding it', () => {
+    const w = wayfarer();
+    const hq = caravanOf(w);
+    w.players[1].lumen = 500;
+    applyCommand(w, 1, { k: 'train', bid: hq.id, unit: 'porter' });
+    stepWorld(w, []);
+    const remainingBefore = hq.queue[0].remaining;
+    const scrapAfterPaying = w.players[1].scrap;
+
+    applyCommand(w, 1, { k: 'pack', bid: hq.id });
+    for (let i = 0; i < 40; i++) stepWorld(w, []);
+
+    expect(hq.queue.length, 'queue must survive the pack').toBe(1);
+    expect(hq.queue[0].remaining, 'progress must not tick while packed').toBe(remainingBefore);
+    expect(w.players[1].scrap, 'no refund, or packing banks resources').toBe(scrapAfterPaying);
+    expect(applyCommand(w, 1, { k: 'train', bid: hq.id, unit: 'porter' }).ok).toBe(false);
+  });
+
+  it('walks to a destination and re-anchors there', () => {
+    const w = wayfarer();
+    const hq = caravanOf(w);
+    w.players[1].lumen = 500;
+    const from = { x: hq.x, y: hq.y, tx: hq.tileX, ty: hq.tileY };
+
+    applyCommand(w, 1, { k: 'pack', bid: hq.id });
+    for (let i = 0; i < buildingDef('caravan').mobile!.packTicks + 2; i++) stepWorld(w, []);
+    expect(hq.mobility).toBe('walking');
+
+    // Relocate a short way toward the middle of the map. Slot 1 starts at the
+    // top of the ring, so its X already equals the centre X — move in Y.
+    const dy = Math.sign(w.grid.worldH / 2 - hq.y) * TILE * 8;
+    expect(dy, 'test would be a no-op').not.toBe(0);
+    applyCommand(w, 1, { k: 'relocate', bid: hq.id, x: hq.x, y: hq.y + dy });
+
+    for (let i = 0; i < 2000 && hq.mobility !== 'anchored'; i++) stepWorld(w, []);
+    expect(hq.mobility, 'should have anchored within the budget').toBe('anchored');
+    expect(hq.tileX !== from.tx || hq.tileY !== from.ty, 'it should have actually moved').toBe(true);
+
+    // The new footprint is blocked, the old one is not.
+    expect(blockedAt(w, hq.tileX, hq.tileY)).toBe(true);
+    expect(blockedAt(w, from.tx, from.ty)).toBe(false);
+    // And it works again.
+    expect(w.nearestDropOff(1, hq.x, hq.y)?.id).toBe(hq.id);
+    expect(applyCommand(w, 1, { k: 'train', bid: hq.id, unit: 'porter' }).ok).toBe(true);
+  });
+
+  it('does not unblock its old base tiles if it dies mid-walk', () => {
+    const w = wayfarer();
+    const hq = caravanOf(w);
+    w.players[1].lumen = 500;
+    const old = { tx: hq.tileX, ty: hq.tileY, tw: hq.tileW, th: hq.tileH };
+
+    applyCommand(w, 1, { k: 'pack', bid: hq.id });
+    for (let i = 0; i < buildingDef('caravan').mobile!.packTicks + 2; i++) stepWorld(w, []);
+    expect(hq.mobility).toBe('walking');
+
+    // Someone else builds on the ground it vacated.
+    const other = w.spawnBuilding('bivouac', 1, old.tx, old.ty, true);
+    expect(blockedAt(w, old.tx, old.ty)).toBe(true);
+
+    // The walking Caravan dies out on the map.
+    w.kill(hq);
+    // Its death must not free the tiles now owned by the new building.
+    expect(blockedAt(w, old.tx, old.ty), 'grid corrupted under another building').toBe(true);
+    expect(other.alive).toBe(true);
+  });
+
+  it('ejects a unit standing where it anchors rather than entombing it', () => {
+    const w = wayfarer();
+    const hq = caravanOf(w);
+    w.players[1].lumen = 500;
+    applyCommand(w, 1, { k: 'pack', bid: hq.id });
+    for (let i = 0; i < buildingDef('caravan').mobile!.packTicks + 2; i++) stepWorld(w, []);
+
+    // Park a worker exactly where the Caravan stands, then anchor on top of it.
+    const victim = w.entities.find((e) => e.owner === 1 && e.kind === EKind.Unit)!;
+    victim.x = hq.x;
+    victim.y = hq.y;
+    applyCommand(w, 1, { k: 'anchor', bid: hq.id });
+
+    const inside =
+      victim.x >= hq.tileX * TILE &&
+      victim.x < (hq.tileX + hq.tileW) * TILE &&
+      victim.y >= hq.tileY * TILE &&
+      victim.y < (hq.tileY + hq.tileH) * TILE;
+    expect(inside, 'worker was entombed under the footprint').toBe(false);
+  });
+
+  it('cancelling a pack keeps the footprint and refunds nothing', () => {
+    const w = wayfarer();
+    const hq = caravanOf(w);
+    w.players[1].lumen = 500;
+    const lumenBefore = w.players[1].lumen;
+    applyCommand(w, 1, { k: 'pack', bid: hq.id });
+    const lumenAfterPaying = w.players[1].lumen;
+    expect(lumenAfterPaying).toBe(lumenBefore - 75);
+
+    applyCommand(w, 1, { k: 'cancelPhase', bid: hq.id });
+    expect(hq.mobility).toBe('anchored');
+    expect(blockedAt(w, hq.tileX, hq.tileY)).toBe(true);
+    expect(w.players[1].lumen, 'cancelling must not refund').toBe(lumenAfterPaying);
+  });
+
+  it('is the top target priority while out in the open', () => {
+    const w = wayfarer();
+    const hq = caravanOf(w);
+    w.players[1].lumen = 500;
+    // An enemy soldier next to both a worker and the walking Caravan.
+    applyCommand(w, 1, { k: 'pack', bid: hq.id });
+    for (let i = 0; i < buildingDef('caravan').mobile!.packTicks + 2; i++) stepWorld(w, []);
+
+    const worker = w.entities.find((e) => e.owner === 1 && e.kind === EKind.Unit)!;
+    worker.x = hq.x + 30;
+    worker.y = hq.y;
+    const soldier = w.spawnUnit('lancer', 2, hq.x + 60, hq.y);
+    w.spatial.clear();
+    for (const e of w.entities) if (e.alive) w.spatial.insert(e.id, e.x, e.y);
+
+    const target = acquireTarget(w, soldier, null, TILE * 10);
+    expect(target?.id, 'army should prioritise the exposed HQ over a worker').toBe(hq.id);
+  });
+
+  it('keeps a player alive while their only HQ is walking', () => {
+    const w = wayfarer();
+    const hq = caravanOf(w);
+    w.players[1].lumen = 500;
+    // Remove everything except the Caravan.
+    for (const e of w.entities) if (e.owner === 1 && e.id !== hq.id) w.kill(e);
+    applyCommand(w, 1, { k: 'pack', bid: hq.id });
+    for (let i = 0; i < buildingDef('caravan').mobile!.packTicks + 20; i++) stepWorld(w, []);
+    expect(hq.mobility).toBe('walking');
+    expect(w.players[1].defeated, 'relocating must not count as elimination').toBe(false);
+  });
+
+  it('stays deterministic across a full pack-walk-anchor cycle', () => {
+    const run = () => {
+      const w = wayfarer(8080);
+      const hq = caravanOf(w);
+      w.players[1].lumen = 500;
+      for (let t = 0; t < 900; t++) {
+        if (t === 5) applyCommand(w, 1, { k: 'pack', bid: hq.id });
+        if (t === 200) applyCommand(w, 1, { k: 'relocate', bid: hq.id, x: hq.x + TILE * 6, y: hq.y + TILE * 4 });
+        stepWorld(w, []);
+      }
+      return worldChecksum(w);
+    };
+    expect(run()).toBe(run());
   });
 });

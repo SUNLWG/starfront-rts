@@ -158,6 +158,9 @@ class Game {
       onStop: () => this.orderStop(),
       onHold: () => this.orderHold(),
       onAttackMove: () => this.armAttackMove(),
+      onPackUp: (b) => this.submit({ k: 'pack', bid: b.id }),
+      onAnchor: (b) => this.submit({ k: 'anchor', bid: b.id }),
+      onCancelPhase: (b) => this.submit({ k: 'cancelPhase', bid: b.id }),
     });
 
     this.alarmEl = document.getElementById('alarm');
@@ -615,7 +618,10 @@ class Game {
     const units = mine.filter((e) => e.kind === EKind.Unit);
     const buildings = mine.filter((e) => e.kind === EKind.Building);
     if (units.length === 0 && buildings.length > 0) {
-      this.submit({ k: 'rally', ids: buildings.map((b) => b.id), x: wx, y: wy });
+      const walking = buildings.filter((b) => b.mobility === 'walking');
+      for (const b of walking) this.submit({ k: 'relocate', bid: b.id, x: wx, y: wy });
+      const rest = buildings.filter((b) => b.mobility !== 'walking');
+      if (rest.length) this.submit({ k: 'rally', ids: rest.map((b) => b.id), x: wx, y: wy });
       this.ping(wx, wy, false);
       return;
     }

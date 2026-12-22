@@ -380,9 +380,11 @@ export class Renderer {
       if (e.x < b.x0 || e.x > b.x1 || e.y < b.y0 || e.y > b.y1) continue;
       // Structures are remembered on explored ground; units are not.
       if (e.owner !== view.pid) {
-        if (fog[worldToTile(e.y) * gw + worldToTile(e.x)] === FOG_UNSEEN) continue;
+        const lit = fog[worldToTile(e.y) * gw + worldToTile(e.x)];
+        const mobile = e.mobility !== 'anchored';
+        if (mobile ? lit !== FOG_VISIBLE : lit === FOG_UNSEEN) continue;
       }
-      this.drawBuilding(ctx, e, view, phase);
+      this.drawBuilding(ctx, e, view, phase, alpha);
     }
 
     // --- units ---
@@ -594,15 +596,21 @@ export class Renderer {
     e: Entity,
     view: ViewState,
     phase: number,
+    alpha = 1,
   ): void {
     const def = buildingDef(e.defId);
     const pal = paletteFor(e.owner);
     const style = FACTIONS[def.faction].style;
     const w = def.tilesW * TILE - 3;
     const h = def.tilesH * TILE - 3;
+    // A walking structure moves at 30 Hz like a unit, so it needs the same
+    // interpolation or it visibly judders against units rendered at 60 fps.
+    const moving = e.mobility === 'walking';
+    const bx = moving ? e.px + (e.x - e.px) * alpha : e.x;
+    const by = moving ? e.py + (e.y - e.py) * alpha : e.y;
 
     ctx.save();
-    ctx.translate(e.x, e.y);
+    ctx.translate(bx, by);
 
     if (e.underConstruction) {
       // Foundations render as a dashed outline that fills in with progress.
@@ -630,7 +638,7 @@ export class Renderer {
       ctx.save();
       ctx.strokeStyle = '#9dffd8';
       ctx.lineWidth = 2;
-      ctx.strokeRect(e.x - w / 2 - 3, e.y - h / 2 - 3, w + 6, h + 6);
+      ctx.strokeRect(bx - w / 2 - 3, by - h / 2 - 3, w + 6, h + 6);
       ctx.restore();
     }
 
@@ -638,15 +646,23 @@ export class Renderer {
     if (damaged || view.selection.has(e.id)) {
       this.healthBar(
         ctx,
-        e.x,
-        e.y - h / 2 - 8,
+        bx,
+        by - h / 2 - 8,
         w * 0.9,
         e.hp / e.maxHp,
         this.relationOf(view.pid, e.owner),
       );
     }
     if (e.underConstruction) {
-      this.progressBar(ctx, e.x, e.y + h / 2 + 5, w * 0.9, e.buildProgress);
+      this.progressBar(ctx, bx, by + h / 2 + 5, w * 0.9, e.buildProgress);
+    } else if (e.mobility === 'packing' || e.mobility === 'unpacking') {
+      // Pack and unpack are long, committed actions — show how far along they
+      // are so the player can judge whether to cancel.
+      const spec = def.mobile;
+      if (spec) {
+        const total = e.mobility === 'packing' ? spec.packTicks : spec.unpackTicks;
+        this.progressBar(ctx, bx, by + h / 2 + 5, w * 0.9, 1 - e.phaseTimer / total);
+      }
     }
   }
 

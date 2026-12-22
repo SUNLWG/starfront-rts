@@ -34,6 +34,7 @@ export function enqueueUnit(
 ): CommandResult {
   if (building.owner === 0) return { ok: false, reason: 'Not yours' };
   if (building.underConstruction) return { ok: false, reason: 'Still building' };
+  if (building.mobility !== 'anchored') return { ok: false, reason: 'Not anchored' };
 
   const bdef = buildingDef(building.defId);
   if (!bdef.produces.includes(unitId)) return { ok: false, reason: 'Cannot train here' };
@@ -87,6 +88,9 @@ export function cancelQueueItem(w: World, building: Entity, index: number): void
 
 export function tickBuilding(w: World, e: Entity): void {
   if (e.underConstruction || e.owner === 0) return;
+  // Progress is preserved, not refunded: item.remaining is untouched and
+  // resumes when the structure anchors again.
+  if (e.mobility !== 'anchored') return;
   if (e.queue.length === 0) return;
 
   const p = w.players[e.owner];

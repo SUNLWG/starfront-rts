@@ -1,6 +1,7 @@
 import { TILE } from '../engine/grid';
 import { buildingDef, unitDef } from './defs';
 import { cancelConstruction, cancelQueueItem, canPlaceBuilding, enqueueUnit, placeBuilding } from './production';
+import { beginAnchor, beginPack, cancelPhase, orderRelocate } from './mobile';
 import { EKind } from './types';
 import type { Entity, PlayerId } from './types';
 import { clearPath, setMoveTarget } from './units';
@@ -24,7 +25,13 @@ export type GameCommand =
   | { k: 'train'; bid: number; unit: string }
   | { k: 'cancelQueue'; bid: number; index: number }
   | { k: 'cancelSite'; bid: number }
-  | { k: 'place'; defId: string; tx: number; ty: number; builder: number };
+  | { k: 'place'; defId: string; tx: number; ty: number; builder: number }
+  // Mobile structures. These write to grid.blocked — shared simulation state —
+  // so they absolutely cannot be applied straight off a click.
+  | { k: 'pack'; bid: number }
+  | { k: 'anchor'; bid: number }
+  | { k: 'relocate'; bid: number; x: number; y: number }
+  | { k: 'cancelPhase'; bid: number };
 
 export interface CommandOutcome {
   ok: boolean;
@@ -45,6 +52,18 @@ function owned(w: World, pid: PlayerId, id: number, kind?: EKind): Entity | null
   if (!e || e.owner !== pid) return null;
   if (kind !== undefined && e.kind !== kind) return null;
   return e;
+}
+
+/** Runs an action against an owned building, or reports why it could not. */
+function withBuilding(
+  w: World,
+  pid: PlayerId,
+  bid: number,
+  fn: (b: Entity) => CommandOutcome,
+): CommandOutcome {
+  const b = owned(w, pid, bid, EKind.Building);
+  if (!b) return { ok: false, reason: 'Not yours' };
+  return fn(b);
 }
 
 /** Live, owned units from a command's id list, in the order given. */
@@ -82,6 +101,14 @@ export function applyCommand(w: World, pid: PlayerId, c: GameCommand): CommandOu
       return doCancelSite(w, pid, c);
     case 'place':
       return doPlace(w, pid, c);
+    case 'pack':
+      return withBuilding(w, pid, c.bid, (b) => beginPack(w, b, pid));
+    case 'anchor':
+      return withBuilding(w, pid, c.bid, (b) => beginAnchor(w, b, pid));
+    case 'relocate':
+      return withBuilding(w, pid, c.bid, (b) => orderRelocate(w, b, pid, c.x, c.y));
+    case 'cancelPhase':
+      return withBuilding(w, pid, c.bid, (b) => cancelPhase(w, b, pid));
     default: {
       const _exhaustive: never = c;
       void _exhaustive;

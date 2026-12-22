@@ -1,8 +1,8 @@
 import { FACTIONS, buildingDef, unitDef } from '../sim/defs';
-import type { BuildingDef, UnitDef } from '../sim/defs';
+import type { BuildingDef, MobileSpec, UnitDef } from '../sim/defs';
 import { PLAYER_COLORS } from '../sim/colors';
 import { EKind, TICK_RATE } from '../sim/types';
-import type { Entity, PlayerId } from '../sim/types';
+import type { Entity, Player, PlayerId } from '../sim/types';
 import type { World } from '../sim/world';
 
 /** Player names come from a lobby, so they are never trusted as markup. */
@@ -31,6 +31,9 @@ export interface HudCallbacks {
   onStop: () => void;
   onHold: () => void;
   onAttackMove: () => void;
+  onPackUp: (building: Entity) => void;
+  onAnchor: (building: Entity) => void;
+  onCancelPhase: (building: Entity) => void;
 }
 
 /** Everything the DOM HUD needs for one frame. */
@@ -238,10 +241,15 @@ export class Hud {
           action: () => this.cb.onTrain(b, unitId),
         });
       }
+
+      // One button whose meaning follows the structure's state, so the control
+      // never competes with the production hotkeys above.
+      if (def.mobile) out.push(this.mobileButton(b, def.mobile, p));
       return out;
     }
 
     // Workers get the build menu plus the standard order buttons.
+    // (mobileButton is defined below buildCommands.)
     const workers = mine.filter(
       (e) => e.kind === EKind.Unit && unitDef(e.defId).worker,
     );
@@ -300,6 +308,59 @@ export class Hud {
     }
 
     return out;
+  }
+
+  /**
+   * The Pack Up / Anchor / Cancel control for a mobile structure.
+   *
+   * One button on one hotkey, relabelled by state. Three separate buttons
+   * would each be dead most of the time and would need three free hotkeys
+   * that do not clash with whatever the structure produces.
+   */
+  private mobileButton(b: Entity, spec: MobileSpec, p: Player): CommandButton {
+    const secs = (ticks: number) => Math.ceil(ticks / TICK_RATE);
+    switch (b.mobility) {
+      case 'anchored': {
+        const afford = p.scrap >= spec.costScrap && p.lumen >= spec.costLumen;
+        return {
+          key: 'P',
+          label: 'Pack Up',
+          sub: `${secs(spec.packTicks)}s`,
+          costScrap: spec.costScrap,
+          costLumen: spec.costLumen,
+          enabled: afford && !b.underConstruction,
+          reason: afford
+            ? `Fold up and walk. Trains nothing, accepts no cargo and supplies no population until it anchors again.`
+            : 'Not enough resources',
+          action: () => this.cb.onPackUp(b),
+        };
+      }
+      case 'walking':
+        return {
+          key: 'P',
+          label: 'Anchor',
+          sub: `${secs(spec.unpackTicks)}s`,
+          costScrap: 0,
+          costLumen: 0,
+          enabled: true,
+          reason: 'Plant here. Right-click the map to walk somewhere first.',
+          action: () => this.cb.onAnchor(b),
+        };
+      default:
+        return {
+          key: 'P',
+          label: 'Cancel',
+          sub: `${Math.ceil(b.phaseTimer / TICK_RATE)}s left`,
+          costScrap: 0,
+          costLumen: 0,
+          enabled: true,
+          reason:
+            b.mobility === 'packing'
+              ? 'Stop packing. The cost already paid is not refunded.'
+              : 'Abandon the landing and keep walking.',
+          action: () => this.cb.onCancelPhase(b),
+        };
+    }
   }
 
   private canTrain(u: UnitDef, p: { scrap: number; lumen: number; supplyUsed: number; supplyCap: number }) {

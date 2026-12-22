@@ -25,7 +25,18 @@ export type OrderKind =
   | 'harvest'
   | 'returnCargo'
   | 'build'
-  | 'hold';
+  | 'hold'
+  /** A packed mobile structure walking to a spot where it will re-anchor. */
+  | 'relocate';
+
+/**
+ * Lifecycle of a structure that can pick itself up and walk.
+ *
+ * Everything except 'walking' holds the building's footprint on the grid:
+ * packing keeps it so an enemy cannot wall you in mid-pack, and unpacking
+ * claims it up front so nothing can slide into the hole during the animation.
+ */
+export type MobileState = 'anchored' | 'packing' | 'walking' | 'unpacking';
 
 export interface Order {
   kind: OrderKind;
@@ -106,6 +117,10 @@ export interface Entity {
   queue: QueueItem[];
   rallyX: number;
   rallyY: number;
+  /** Mobile-structure state. Always 'anchored' for everything else. */
+  mobility: MobileState;
+  /** Integer ticks left in packing/unpacking. Never scaled by frame time. */
+  phaseTimer: number;
   /** Footprint top-left tile and size, so it can be unblocked on death. */
   tileX: number;
   tileY: number;

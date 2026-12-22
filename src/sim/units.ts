@@ -42,7 +42,10 @@ export type StepResult = 'arrived' | 'moving' | 'stuck';
 export function stepToward(
   w: World,
   e: Entity,
-  def: UnitDef,
+  // Only .speed is read. Narrowing this lets a mobile STRUCTURE reuse unit
+  // movement verbatim; UnitDef still satisfies it structurally, so every
+  // existing call site is unchanged.
+  def: { speed: number },
   tx: number,
   ty: number,
   arriveDist: number,
@@ -100,7 +103,7 @@ export function stepToward(
 }
 
 /** One step of raw movement toward a point, respecting terrain. */
-function nudge(w: World, e: Entity, def: UnitDef, tx: number, ty: number): boolean {
+function nudge(w: World, e: Entity, def: { speed: number }, tx: number, ty: number): boolean {
   const dx = tx - e.x;
   const dy = ty - e.y;
   const d = Math.hypot(dx, dy);
@@ -376,10 +379,21 @@ function doReturnCargo(w: World, e: Entity, def: UnitDef): void {
   }
 
   let depot = w.get(e.depotId);
-  if (!depot || depot.kind !== EKind.Building || depot.underConstruction) {
+  // The mobility check matters as much as the others: a worker already en
+  // route caches its depot, so without it the whole mining line would keep
+  // walking to a packed-up headquarters and deliver into thin air.
+  if (
+    !depot ||
+    depot.kind !== EKind.Building ||
+    depot.underConstruction ||
+    depot.mobility !== 'anchored'
+  ) {
     depot = w.nearestDropOff(e.owner, e.x, e.y) ?? undefined;
     if (!depot) {
-      // Nowhere to deliver — hold the cargo and wait for a new depot.
+      // Nowhere to deliver — hold the cargo and wait for a new depot. Drop the
+      // stale path too, so workers stand at the field instead of freezing
+      // mid-stride on the way to somewhere that no longer accepts cargo.
+      clearPath(e);
       return;
     }
     e.depotId = depot.id;

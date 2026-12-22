@@ -10,6 +10,8 @@ import type { World } from './world';
 function threatScore(w: World, e: Entity): number {
   if (e.kind === EKind.Building) {
     const def = buildingDef(e.defId);
+    // A structure caught in the open is the most valuable thing on the field.
+    if (def.mobile && e.mobility !== 'anchored') return 5;
     return def.attack ? 3 : 1;
   }
   const def = unitDef(e.defId);
