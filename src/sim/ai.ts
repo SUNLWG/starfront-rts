@@ -4,6 +4,7 @@ import { FACTIONS, buildingDef, unitDef } from './defs';
 import { EKind, TICK_RATE } from './types';
 import type { Entity, PlayerId } from './types';
 import { canPlaceBuilding, enqueueUnit, placeBuilding } from './production';
+import { beginAnchor, beginPack, mobileSpec, orderRelocate } from './mobile';
 import { setMoveTarget } from './units';
 import type { World } from './world';
 
@@ -94,11 +95,87 @@ export class AiController {
       }
     }
 
+    this.manageRelocation(w, info, myBuildings);
     this.manageEconomy(w, info, myBuildings, workers);
     this.manageConstruction(w, info, myBuildings, idleWorkers);
     this.manageArmyProduction(w, info, myBuildings);
     this.manageAggression(w, myUnits, armySupply);
     this.defendHome(w, myUnits, myBuildings);
+  }
+
+  // -- relocation ----------------------------------------------------------
+
+  /**
+   * Moves a mobile headquarters once the ground around it is mined out.
+   *
+   * This is the whole point of the Wayfarers: a base that follows the
+   * resources instead of dying with them. Without it a Wayfarer AI would sit
+   * on an exhausted patch and slowly starve while holding an ability that
+   * would have saved it.
+   */
+  private manageRelocation(
+    w: World,
+    info: (typeof FACTIONS)[keyof typeof FACTIONS],
+    buildings: Entity[],
+  ): void {
+    const hq = buildings.find((b) => b.defId === info.hq && !b.underConstruction);
+    if (!hq) return;
+    const spec = mobileSpec(hq);
+    if (!spec) return;
+
+    if (hq.mobility === 'walking') {
+      // Already packed: head for the destination picked when we set off.
+      if (hq.order.kind !== 'relocate') {
+        const target = this.richestField(w, hq.x, hq.y);
+        if (target) orderRelocate(w, hq, this.pid, target.x, target.y);
+        else beginAnchor(w, hq, this.pid);
+      }
+      return;
+    }
+    if (hq.mobility !== 'anchored') return;
+
+    // Only consider moving once home is genuinely spent.
+    const nearby = this.resourcesWithin(w, hq.x, hq.y, TILE * 12);
+    if (nearby > 400) return;
+    if (!w.canAfford(this.pid, spec.costScrap, spec.costLumen)) return;
+
+    // And only if somewhere meaningfully better exists.
+    const target = this.richestField(w, hq.x, hq.y);
+    if (!target) return;
+    if (this.resourcesWithin(w, target.x, target.y, TILE * 8) < 1200) return;
+
+    beginPack(w, hq, this.pid);
+  }
+
+  private resourcesWithin(w: World, x: number, y: number, radius: number): number {
+    let total = 0;
+    for (const e of w.entities) {
+      if (!e.alive || e.kind !== EKind.Resource || e.amount <= 0) continue;
+      if (dist(e.x, e.y, x, y) > radius) continue;
+      total += e.amount;
+    }
+    return total;
+  }
+
+  /**
+   * Best remaining resource cluster, scored on size against travel distance.
+   * Ties break on entity id so every client picks the same one.
+   */
+  private richestField(w: World, fromX: number, fromY: number): Entity | null {
+    let best: Entity | null = null;
+    let bestScore = -Infinity;
+    for (const e of w.entities) {
+      if (!e.alive || e.kind !== EKind.Resource || e.amount <= 0) continue;
+      const d = dist(e.x, e.y, fromX, fromY);
+      if (d < TILE * 10) continue; // no point shuffling next door
+      const cluster = this.resourcesWithin(w, e.x, e.y, TILE * 6);
+      const score = cluster - (d / TILE) * 40;
+      if (score > bestScore || (score === bestScore && best !== null && e.id < best.id)) {
+        bestScore = score;
+        best = e;
+      }
+    }
+    return best;
   }
 
   // -- economy -------------------------------------------------------------
@@ -110,7 +187,7 @@ export class AiController {
     workers: number,
   ): void {
     const hq = buildings.find((b) => b.defId === info.hq && !b.underConstruction);
-    if (!hq) return;
+    if (!hq || hq.mobility !== 'anchored') return;
     const target = Math.round(this.profile.workerTarget * this.profile.tempo);
     if (workers < target && hq.queue.length < 2) {
       enqueueUnit(w, hq, info.worker);

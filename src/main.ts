@@ -897,7 +897,11 @@ class Game {
     // Drain whatever the simulation raised this frame. The engine throttles
     // each cue type itself, so a big battle thins out instead of clipping.
     const cues = this.world.soundQueue;
-    for (let i = 0; i < cues.length; i++) this.audio.play(cues[i]);
+    for (let i = 0; i < cues.length; i++) {
+      const c = cues[i];
+      // Owner 0 is a world event; everything else is private to that player.
+      if (c.owner === 0 || c.owner === PID) this.audio.play(c.id);
+    }
     cues.length = 0;
 
     const alpha = Math.max(0, Math.min(1, this.accumulator / TICK_MS));

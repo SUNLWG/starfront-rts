@@ -221,6 +221,11 @@ export function tickUnit(w: World, e: Entity): void {
     case 'build':
       doBuild(w, e, def);
       break;
+    case 'relocate':
+      // Only mobile STRUCTURES relocate. A unit holding this order would
+      // otherwise match no case and sit inert forever.
+      goIdle(e);
+      break;
   }
 }
 
@@ -456,7 +461,7 @@ function doBuild(w: World, e: Entity, def: UnitDef): void {
   e.facing = Math.atan2(site.y - e.y, site.x - e.x);
   const done = w.applyConstruction(site, 1);
   if (done) {
-    if (site.owner === 1) w.cue('buildDone');
+    w.cue('buildDone', site.owner);
     w.notice(`${w.buildingDefOf(site)?.name ?? 'Structure'} complete`, site.owner);
     goIdle(e);
   }

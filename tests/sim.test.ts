@@ -950,3 +950,49 @@ describe('mobile headquarters', () => {
     expect(run()).toBe(run());
   });
 });
+
+describe('AI relocation', () => {
+  it('packs up and moves once the home patch is mined out', () => {
+    const w = createMatch({
+      seed: 1234,
+      players: [
+        { id: 1, faction: 'wayfarer', team: 1, isAI: true },
+        { id: 2, faction: 'concord', team: 2, isAI: true },
+      ],
+    });
+    const hq = w.entities.find((e) => e.owner === 1 && e.defId === 'caravan')!;
+    const ai = new AiController(1, 'veteran');
+    const from = { tx: hq.tileX, ty: hq.tileY };
+
+    // Strip the home patch and give it the lumen to act on that.
+    for (const e of w.entities) {
+      if (e.kind === EKind.Resource && Math.hypot(e.x - hq.x, e.y - hq.y) < TILE * 12) {
+        e.amount = 0;
+      }
+    }
+    w.players[1].lumen = 400;
+
+    let packed = false;
+    for (let i = 0; i < 3000; i++) {
+      stepWorld(w, [ai]);
+      if (hq.mobility !== 'anchored') packed = true;
+      if (packed && hq.mobility === 'anchored' && (hq.tileX !== from.tx || hq.tileY !== from.ty)) break;
+    }
+    expect(packed, 'AI never packed up despite a dead home patch').toBe(true);
+  });
+
+  it('leaves a healthy base exactly where it is', () => {
+    const w = createMatch({
+      seed: 1234,
+      players: [
+        { id: 1, faction: 'wayfarer', team: 1, isAI: true },
+        { id: 2, faction: 'concord', team: 2, isAI: true },
+      ],
+    });
+    const hq = w.entities.find((e) => e.owner === 1 && e.defId === 'caravan')!;
+    const ai = new AiController(1, 'veteran');
+    w.players[1].lumen = 400;
+    for (let i = 0; i < 1500; i++) stepWorld(w, [ai]);
+    expect(hq.mobility, 'AI packed up a perfectly good base').toBe('anchored');
+  });
+});

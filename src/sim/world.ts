@@ -77,8 +77,12 @@ export class World {
   /**
    * Sound cues raised this tick. The simulation never touches Web Audio — it
    * only names what happened, and the audio layer drains this each frame.
+   *
+   * Each cue carries who it belongs to. Owner 0 is a world event everyone
+   * hears (an explosion); anything else is private to that player, so eight
+   * people are not all listening to each other's production chimes.
    */
-  readonly soundQueue: SoundId[] = [];
+  readonly soundQueue: { id: SoundId; owner: Owner }[] = [];
 
   private nextId = 1;
   private scratch: number[] = [];
@@ -285,8 +289,8 @@ export class World {
   }
 
   /** Raises a sound cue. Capped so a big battle cannot flood the queue. */
-  cue(id: SoundId): void {
-    if (this.soundQueue.length < 24) this.soundQueue.push(id);
+  cue(id: SoundId, owner: Owner = 0): void {
+    if (this.soundQueue.length < 24) this.soundQueue.push({ id, owner });
   }
 
   // -- queries -------------------------------------------------------------

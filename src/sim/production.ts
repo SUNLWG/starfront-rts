@@ -114,13 +114,13 @@ export function tickBuilding(w: World, e: Entity): void {
       p.techArmor++;
       w.notice(`Armor upgraded to Mk.${['I','II','III'][p.techArmor - 1] ?? p.techArmor}`, e.owner);
     }
-    if (e.owner === 1) w.cue('buildDone');
+    w.cue('buildDone', e.owner);
     return;
   }
 
   const spot = w.spawnPointFor(e);
   const unit = w.spawnUnit(item.defId, e.owner, spot.x, spot.y);
-  if (e.owner === 1) w.cue('unitDone');
+  w.cue('unitDone', e.owner);
 
   // Send it to the rally point, and put new workers straight onto a field.
   const rallyDist = Math.hypot(e.rallyX - e.x, e.rallyY - e.y);
