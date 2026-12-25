@@ -139,6 +139,11 @@ function spawnProjectile(
     size: splash > 0 ? 4.5 : 2.6,
     alive: true,
   };
+  // Refraction only bends a single bolt; area shells already hit a crowd.
+  if (faction && splash <= 0 && faction.specialty.refractFraction > 0) {
+    p.refract = faction.specialty.refractFraction;
+    p.refractRange = faction.specialty.refractRadius * TILE;
+  }
   w.projectiles.push(p);
 }
 
@@ -210,6 +215,7 @@ function detonate(w: World, p: Projectile, direct: Entity | null): void {
       size: 4,
       color: p.color,
     });
+    if (p.refract && p.refract > 0) refract(w, p, direct);
   } else {
     w.effects.push({
       kind: 'spark',
@@ -221,6 +227,46 @@ function detonate(w: World, p: Projectile, direct: Entity | null): void {
       color: p.color,
     });
   }
+}
+
+/**
+ * Tessellate Refraction: a landed bolt splits, and a fraction of it jumps to
+ * the nearest other enemy around the target. One jump only, never back to the
+ * target it came from, never to anything not hostile to the shooter.
+ */
+function refract(w: World, p: Projectile, from: Entity): void {
+  const range = p.refractRange ?? 0;
+  if (range <= 0) return;
+  const ids = w.near(from.x, from.y, range + TILE);
+  let best: Entity | null = null;
+  let bestD = Infinity;
+  for (let i = 0; i < ids.length; i++) {
+    const other = w.byId.get(ids[i]);
+    if (!other || other === from || !other.alive || other.hp <= 0) continue;
+    // Refraction jumps between units only; it never chips at buildings.
+    if (other.kind !== EKind.Unit) continue;
+    if (!w.isHostile(p.owner, other.owner)) continue;
+    const d = w.edgeDist(from, other);
+    if (d > range) continue;
+    // Ties go to the lower id so every client picks the same victim.
+    if (d < bestD || (d === bestD && best !== null && other.id < best.id)) {
+      bestD = d;
+      best = other;
+    }
+  }
+  if (!best) return;
+  w.damage(best, Math.max(1, Math.round(p.damage * (p.refract ?? 0))), p.owner);
+  w.effects.push({
+    kind: 'arc',
+    x: from.x,
+    y: from.y,
+    x2: best.x,
+    y2: best.y,
+    age: 0,
+    life: 9,
+    size: 2,
+    color: p.color,
+  });
 }
 
 /** Defensive structures scan and fire on their own. */

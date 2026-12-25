@@ -23,6 +23,7 @@ import {
 
 /** Font per damage tier, pre-built so the strings are never re-concatenated. */
 const DMG_FONTS = ['bold 9px monospace', 'bold 11px monospace', 'bold 14px monospace'];
+const GAIN_FONT = 'bold 12px monospace';
 
 /** How an entity relates to the player whose screen this is. */
 type Relation = 'own' | 'ally' | 'enemy';
@@ -276,6 +277,7 @@ export class Renderer {
   private fogKey = -1;
   /** Reused per-frame buckets for batched damage text; never reallocated. */
   private dmgBuckets: Effect[][] = [[], [], []];
+  private gainList: Effect[] = [];
 
   constructor(private world: World, seed: number) {
     this.terrain = buildTerrainCanvas(world.grid, seed);
@@ -468,11 +470,42 @@ export class Renderer {
         const hs = fx.size * (0.8 + t * 0.4);
         ctx.fillRect(fx.x - hs * 0.22, hy - hs * 0.7, hs * 0.44, hs * 1.4);
         ctx.fillRect(fx.x - hs * 0.7, hy - hs * 0.22, hs * 1.4, hs * 0.44);
-      } else if (fx.kind === 'dmg') {
+      } else if (fx.kind === 'dmg' || fx.kind === 'gain') {
         // Drawn in a batched pass below — setting ctx.font is expensive and
         // these are by far the most numerous effect in a fight.
         ctx.restore();
         continue;
+      } else if (fx.kind === 'arc') {
+        // Refraction: a jagged crystal bolt jumping from one target to the next.
+        const x2 = fx.x2 ?? fx.x;
+        const y2 = fx.y2 ?? fx.y;
+        const dx = x2 - fx.x;
+        const dy = y2 - fx.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        // Kinks are fixed by the endpoints, so the bolt holds still while it fades.
+        const k1 = Math.sin(fx.x * 0.37 + fx.y * 0.11) * Math.min(7, len * 0.18);
+        const k2 = Math.cos(x2 * 0.29 + y2 * 0.17) * Math.min(7, len * 0.18);
+        ctx.globalAlpha = (1 - t) * (1 - t * 0.5);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(fx.x, fx.y);
+        ctx.lineTo(fx.x + dx * 0.35 + nx * k1, fx.y + dy * 0.35 + ny * k1);
+        ctx.lineTo(fx.x + dx * 0.68 - nx * k2, fx.y + dy * 0.68 - ny * k2);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = fx.color + '66';
+        ctx.lineWidth = fx.size * 3.2;
+        ctx.stroke();
+        ctx.strokeStyle = '#f2feff';
+        ctx.lineWidth = fx.size * 0.9;
+        ctx.stroke();
+        // Flash where it lands.
+        ctx.fillStyle = fx.color;
+        ctx.beginPath();
+        ctx.arc(x2, y2, 3.5 * (1 - t) + 1, 0, Math.PI * 2);
+        ctx.fill();
       } else if (fx.kind === 'hit' || fx.kind === 'spark') {
         // Bright core flash + fading halo
         const tEase = 1 - (1 - t) * (1 - t); // ease-out
@@ -565,11 +598,17 @@ export class Renderer {
     const buckets = this.dmgBuckets;
     for (const list of buckets) list.length = 0;
 
+    const gains = this.gainList;
+    gains.length = 0;
     for (const fx of w.effects) {
-      if (fx.kind !== 'dmg') continue;
+      if (fx.kind !== 'dmg' && fx.kind !== 'gain') continue;
       if (fx.age >= fx.life) continue;
       if (fx.x < b.x0 || fx.x > b.x1 || fx.y < b.y0 || fx.y > b.y1) continue;
       if (fog[worldToTile(fx.y) * gw + worldToTile(fx.x)] !== FOG_VISIBLE) continue;
+      if (fx.kind === 'gain') {
+        gains.push(fx);
+        continue;
+      }
       // Three size tiers: chip damage, solid hit, heavy hit.
       const tier = fx.size >= 25 ? 2 : fx.size >= 12 ? 1 : 0;
       buckets[tier].push(fx);
@@ -587,6 +626,22 @@ export class Renderer {
         ctx.globalAlpha = t < 0.25 ? t / 0.25 : (1 - t) * (1 - t);
         ctx.fillStyle = fx.color;
         ctx.fillText(fx.label ?? String(fx.size), fx.x, fx.y - t * 18);
+      }
+    }
+    // Resource gains: outlined so they read over any terrain, and rising
+    // slower than damage so they linger where they were earned.
+    if (gains.length > 0) {
+      ctx.font = GAIN_FONT;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(12, 10, 6, 0.85)';
+      for (const fx of gains) {
+        const t = fx.age / fx.life;
+        ctx.globalAlpha = t < 0.15 ? t / 0.15 : t > 0.6 ? (1 - t) / 0.4 : 1;
+        const gy = fx.y - t * 14;
+        const text = fx.label ?? `+${fx.size}`;
+        ctx.strokeText(text, fx.x, gy);
+        ctx.fillStyle = fx.color;
+        ctx.fillText(text, fx.x, gy);
       }
     }
     ctx.restore();

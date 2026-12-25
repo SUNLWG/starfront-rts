@@ -38,6 +38,9 @@ import type {
  */
 const DMG_TEXT_BUDGET = 150;
 
+/** Colour of floating "+N scrap" payouts. */
+const SCRAP_GAIN_COLOR = '#ffcf5a';
+
 export interface PlayerSetup {
   id: PlayerId;
   faction: FactionId;
@@ -496,7 +499,48 @@ export class World {
         size: e.radius * 1.4,
         color: '#ffd089',
       });
+      this.paySalvage(e);
     }
+  }
+
+  /**
+   * Concord Salvage Rights: every player whose faction salvages and who has a
+   * finished structure close to the wreck is paid a cut of its scrap cost —
+   * whoever owned the unit. Called from kill(), which runs once per death.
+   */
+  private paySalvage(e: Entity): void {
+    const cost = unitDef(e.defId).costScrap;
+    if (cost <= 0) return;
+    let shown = 0;
+    for (const pid of this.playerIds) {
+      const sp = this.factionOf(pid).specialty;
+      // Only enemy wrecks pay out: losing your own army is never profitable.
+      if (sp.salvageFraction <= 0 || !this.isHostile(pid, e.owner)) continue;
+      const gain = Math.round(cost * sp.salvageFraction);
+      if (gain <= 0 || !this.hasStructureNear(pid, e.x, e.y, sp.salvageRadius * TILE)) continue;
+      this.players[pid].scrap += gain;
+      this.effects.push({
+        kind: 'gain',
+        x: e.x,
+        // Stack the labels if more than one salvager is paid for one wreck.
+        y: e.y - e.radius - 4 - shown * 12,
+        age: 0,
+        life: 48,
+        size: gain,
+        color: SCRAP_GAIN_COLOR,
+        label: `+${gain}`,
+      });
+      shown++;
+    }
+  }
+
+  /** True if `pid` owns a finished, live structure within `r` of (x, y). */
+  private hasStructureNear(pid: PlayerId, x: number, y: number, r: number): boolean {
+    for (const b of this.entities) {
+      if (!b.alive || b.owner !== pid || b.kind !== EKind.Building || b.underConstruction) continue;
+      if (dist(b.x, b.y, x, y) <= r) return true;
+    }
+    return false;
   }
 
   /** Removes dead entities and finished projectiles/effects. */
@@ -553,10 +597,18 @@ export class World {
     const def = buildingDef(building.defId);
     const halfW = (def.tilesW * TILE) / 2;
     const halfH = (def.tilesH * TILE) / 2;
-    // Walk the ring just outside the footprint looking for open ground.
+    // Units leave on the side facing the rally point (or, with no rally set,
+    // the map centre), then the ring just outside the footprint is walked
+    // outward from there, alternating sides, until open ground turns up.
+    const rallied = Math.hypot(building.rallyX - building.x, building.rallyY - building.y) > TILE;
+    const mid = (this.grid.w * TILE) / 2;
+    const tx = rallied ? building.rallyX : mid;
+    const ty = rallied ? building.rallyY : mid;
+    const toward = Math.atan2(ty - building.y, tx - building.x);
     for (let r = 1; r <= 6; r++) {
-      for (let a = 0; a < 16; a++) {
-        const ang = (a / 16) * Math.PI * 2 + building.id * 0.37;
+      for (let k = 0; k < 16; k++) {
+        const step = k === 0 ? 0 : (k & 1 ? 1 : -1) * ((k + 1) >> 1);
+        const ang = toward + (step / 16) * Math.PI * 2;
         const x = building.x + Math.cos(ang) * (halfW + r * TILE * 0.6);
         const y = building.y + Math.sin(ang) * (halfH + r * TILE * 0.6);
         if (this.grid.passable(worldToTile(x), worldToTile(y))) return { x, y };

@@ -1402,7 +1402,34 @@ export interface FactionSpecialty {
   regenPerSec: number;
   /** Multiplier on ground-unit speed. */
   groundSpeed: number;
+  /**
+   * Fraction of a unit's scrap cost paid out when any unit — friend or foe —
+   * dies within `salvageRadius` tiles of one of this faction's finished
+   * structures (0 = none).
+   */
+  salvageFraction: number;
+  salvageRadius: number;
+  /**
+   * Fraction of a ranged unit's direct (non-splash) hit that arcs on to the
+   * nearest other enemy within `refractRadius` tiles of the target (0 = none).
+   */
+  refractFraction: number;
+  refractRadius: number;
+  /** Multiplier on how much a worker carries per trip. */
+  cargoMul: number;
 }
+
+/** Everything off: the baseline a faction specialty is written against. */
+const NO_SPECIALTY = {
+  structureDamageCut: 0,
+  regenPerSec: 0,
+  groundSpeed: 1,
+  salvageFraction: 0,
+  salvageRadius: 0,
+  refractFraction: 0,
+  refractRadius: 0,
+  cargoMul: 1,
+};
 
 export const FACTIONS: Record<FactionId, FactionInfo> = {
   concord: {
@@ -1422,11 +1449,12 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     style: 'industrial',
     muzzle: '#ffce7a',
     specialty: {
-      name: 'Bulwark Doctrine',
-      text: 'Structures take 25% less damage.',
+      ...NO_SPECIALTY,
+      name: 'Salvage Rights',
+      text: 'Enemy units destroyed near your structures pay you 50% of their scrap cost. Structures take 25% less damage.',
       structureDamageCut: 0.25,
-      regenPerSec: 0,
-      groundSpeed: 1,
+      salvageFraction: 0.5,
+      salvageRadius: 11,
     },
   },
   tessellate: {
@@ -1446,11 +1474,12 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     style: 'crystal',
     muzzle: '#8ff5ff',
     specialty: {
-      name: 'Lattice Mending',
-      text: 'Units and structures regenerate after 5 seconds out of combat.',
-      structureDamageCut: 0,
+      ...NO_SPECIALTY,
+      name: 'Refraction',
+      text: 'Ranged unit shots arc to a second nearby enemy unit for 30% damage. Your forces regenerate after 5 seconds out of combat.',
       regenPerSec: 0.015,
-      groundSpeed: 1,
+      refractFraction: 0.3,
+      refractRadius: 3,
     },
   },
   wayfarer: {
@@ -1470,11 +1499,11 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     style: 'nomad',
     muzzle: '#e2f59a',
     specialty: {
-      name: 'Open Road',
-      text: 'Ground units move 12% faster.',
-      structureDamageCut: 0,
-      regenPerSec: 0,
-      groundSpeed: 1.12,
+      ...NO_SPECIALTY,
+      name: 'Scavengers',
+      text: 'Workers haul about 15% more per trip and combat units move 10% faster. The Caravan can pack up and walk.',
+      groundSpeed: 1.1,
+      cargoMul: 1.17,
     },
   },
 };

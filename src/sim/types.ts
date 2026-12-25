@@ -150,9 +150,27 @@ export interface Projectile {
   color: string;
   size: number;
   alive: boolean;
+  /**
+   * Fraction of `damage` that arcs on to a second enemy when this shot lands
+   * directly (Tessellate Refraction). Absent or 0 for ordinary shots.
+   */
+  refract?: number;
+  /** Search radius for the arc, in world units. */
+  refractRange?: number;
 }
 
-export type EffectKind = 'hit' | 'explosion' | 'spark' | 'collapse' | 'muzzle' | 'heal' | 'dmg';
+export type EffectKind =
+  | 'hit'
+  | 'explosion'
+  | 'spark'
+  | 'collapse'
+  | 'muzzle'
+  | 'heal'
+  | 'dmg'
+  /** Floating "+N" resource text (salvage payouts, big hauls). */
+  | 'gain'
+  /** A brief crystal beam from (x, y) to (x2, y2). */
+  | 'arc';
 
 export interface Effect {
   kind: EffectKind;
@@ -163,6 +181,9 @@ export interface Effect {
   size: number;
   color: string;
   label?: string;
+  /** Second endpoint, for 'arc'. */
+  x2?: number;
+  y2?: number;
 }
 
 export interface Player {

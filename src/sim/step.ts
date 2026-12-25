@@ -6,7 +6,7 @@ import { FOG_INTERVAL, updateFog } from './fog';
 import { tickMobile } from './mobile';
 import { tickBuilding } from './production';
 import { EKind, TICK_RATE } from './types';
-import type { PlayerId } from './types';
+import type { Entity, PlayerId } from './types';
 import { applySeparation, tickUnit } from './units';
 import type { World } from './world';
 
@@ -17,6 +17,17 @@ import type { World } from './world';
  * then projectiles resolve, then the dead are swept up. Running cleanup last
  * means every system in a tick sees a consistent set of entities.
  */
+function tickEntity(w: World, e: Entity): void {
+  if (!e.alive) return;
+  if (e.kind === EKind.Unit) {
+    tickUnit(w, e);
+  } else if (e.kind === EKind.Building) {
+    tickMobile(w, e);
+    tickBuilding(w, e);
+    tickBuildingWeapons(w, e);
+  }
+}
+
 export function stepWorld(w: World, ais: AiController[]): void {
   w.tick++;
 
@@ -42,21 +53,21 @@ export function stepWorld(w: World, ais: AiController[]): void {
   }
 
   w.deferDeaths = true;
-  for (const e of w.entities) {
-    if (!e.alive) continue;
-    if (e.kind === EKind.Unit) {
-      tickUnit(w, e);
-    } else if (e.kind === EKind.Building) {
-      tickMobile(w, e);
-      tickBuilding(w, e);
-      tickBuildingWeapons(w, e);
-    }
-  }
+  // Whoever updates later sees the others' new positions and gets the first
+  // shot, so the direction alternates every tick. Otherwise the player whose
+  // units happen to have lower ids loses every even fight. Anything spawned
+  // during the pass still ticks this tick, as before.
+  const n = w.entities.length;
+  const reverse = (w.tick & 1) === 1;
+  for (let i = 0; i < n; i++) tickEntity(w, w.entities[reverse ? n - 1 - i : i]);
+  for (let i = n; i < w.entities.length; i++) tickEntity(w, w.entities[i]);
 
   if (w.tick % TICK_RATE === 0) applyRegeneration(w);
 
   // Separation runs after movement so pushes resolve against final positions.
-  for (const e of w.entities) {
+  const m = w.entities.length;
+  for (let i = 0; i < m; i++) {
+    const e = w.entities[reverse ? m - 1 - i : i];
     if (e.alive && e.kind === EKind.Unit) applySeparation(w, e);
   }
 

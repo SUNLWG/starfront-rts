@@ -1,6 +1,7 @@
 import { Grid, TILE, Terrain } from '../engine/grid';
 import { Rng } from '../engine/math';
 import { FACTIONS, STARTING_WORKERS, buildingDef } from './defs';
+import { EKind } from './types';
 import type { FactionId, PlayerId } from './types';
 import { World } from './world';
 import type { PlayerSetup } from './world';
@@ -85,6 +86,8 @@ export function createMatch(setup: MatchSetup): World {
   const mapType = setup.mapType ?? 'ashfall';
   const sym = makeSym(n, size / 2);
   const sites = baseSites(n, size);
+  // Two players: make the second start the exact point reflection of the first.
+  if (n === 2) sites[1] = { tx: size - 4 - sites[0].tx, ty: size - 4 - sites[0].ty };
 
   switch (mapType) {
     case 'canyon':      carveCanyon(grid, rng, sym, n, size);      break;
@@ -108,6 +111,8 @@ export function createMatch(setup: MatchSetup): World {
   }
 
   placeExpansions(world, grid, rng, n, size);
+  if (n === 2) mirrorHalves(world, size);
+  for (const p of players) assignStartingWorkers(world, p.id);
 
   world.recomputeSupply();
   return world;
@@ -367,8 +372,12 @@ function placeBase(
     }
   }
 
+  // Workers fan out on the side facing the map centre, so every start is a
+  // rotation of every other.
+  const mid = (world.grid.w * TILE) / 2;
+  const facing = Math.atan2(hq.y - mid, hq.x - mid) + Math.PI / 2;
   for (let i = 0; i < STARTING_WORKERS; i++) {
-    const angle = (i / STARTING_WORKERS) * Math.PI * 0.9 + Math.PI * 0.25;
+    const angle = (i / STARTING_WORKERS) * Math.PI * 0.9 + Math.PI * 0.25 + facing;
     const r = hqDef.tilesW * TILE * 0.72;
     const unit = world.spawnUnit(
       info.worker,
@@ -379,12 +388,31 @@ function placeBase(
     unit.depotId = hq.id;
   }
 
-  const fields = world.entities.filter(
-    (e) => e.alive && e.kind === 2 && Math.hypot(e.x - hq.x, e.y - hq.y) < TILE * 12,
-  );
-  const workers = world.entities.filter(
-    (e) => e.alive && e.kind === 0 && e.owner === pid,
-  );
+}
+
+/**
+ * Sends each starting worker to a nearby field. Fields are ordered by
+ * distance, then by bearing relative to the direction of the map centre, so
+ * mirrored starts make mirrored assignments.
+ */
+function assignStartingWorkers(world: World, pid: PlayerId): void {
+  const player = world.players[pid];
+  const hx = player.startX;
+  const hy = player.startY;
+  const mid = (world.grid.w * TILE) / 2;
+  const facing = Math.atan2(mid - hy, mid - hx);
+  const bearing = (e: { x: number; y: number }): number => {
+    let a = Math.atan2(e.y - hy, e.x - hx) - facing;
+    while (a < 0) a += Math.PI * 2;
+    while (a >= Math.PI * 2) a -= Math.PI * 2;
+    return a;
+  };
+  const fields = world.entities
+    .filter((e) => e.alive && e.kind === EKind.Resource && Math.hypot(e.x - hx, e.y - hy) < TILE * 12)
+    .map((e) => ({ e, d: Math.round(Math.hypot(e.x - hx, e.y - hy)), b: Math.round(bearing(e) * 1000) }))
+    .sort((a, b) => a.d - b.d || a.b - b.b)
+    .map((r) => r.e);
+  const workers = world.entities.filter((e) => e.alive && e.kind === EKind.Unit && e.owner === pid);
   workers.forEach((worker, i) => {
     if (fields.length === 0) return;
     const field = fields[i % fields.length];
@@ -392,6 +420,37 @@ function placeBase(
     worker.order.targetId = field.id;
     worker.nodeId = field.id;
   });
+}
+
+/**
+ * Two-player maps: copy the first half of the map (terrain and resource
+ * fields) onto the second as an exact point reflection. The carvers use
+ * per-copy randomness and rounding, which otherwise leaves one start with
+ * better ground than the other.
+ */
+function mirrorHalves(world: World, size: number): void {
+  const grid = world.grid;
+  const last = size * size - 1;
+  for (let i = 0; i <= last; i++) {
+    const m = last - i;
+    if (i > m) grid.terrain[i] = grid.terrain[m];
+  }
+  const fields = world.entities.filter((e) => e.kind === EKind.Resource);
+  const keep = fields.filter((e) => grid.idx(e.tileX, e.tileY) < last - grid.idx(e.tileX, e.tileY));
+  const rest = world.entities.filter((e) => e.kind !== EKind.Resource);
+  world.entities.length = 0;
+  world.entities.push(...rest);
+  for (const e of fields) world.byId.delete(e.id);
+  const taken = new Set<number>();
+  for (const e of keep) {
+    const kind = e.resKind ?? 'scrap';
+    for (const [x, y] of [[e.tileX, e.tileY], [size - 1 - e.tileX, size - 1 - e.tileY]]) {
+      const k = grid.idx(x, y);
+      if (taken.has(k)) continue;
+      taken.add(k);
+      world.spawnResource(kind, x, y);
+    }
+  }
 }
 
 function scatterField(

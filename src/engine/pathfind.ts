@@ -1,4 +1,4 @@
-import { Grid, TILE, nearestPassable, tileCenter, worldToTile } from './grid';
+import { Grid, TILE, tileCenter, worldToTile } from './grid';
 
 const SQRT2 = Math.SQRT2;
 
@@ -7,6 +7,52 @@ function heuristic(ax: number, ay: number, bx: number, by: number): number {
   const dx = Math.abs(ax - bx);
   const dy = Math.abs(ay - by);
   return dx > dy ? dx + (SQRT2 - 1) * dy : dy + (SQRT2 - 1) * dx;
+}
+
+/**
+ * The open tile to path to when the goal itself is blocked (a building,
+ * usually). Picks the open tile whose centre is closest to the exact goal
+ * point, in tile units, and among equally close ones the tile nearest the
+ * walker. A plain ring scan around the goal tile would favour one side: the
+ * centre of an even-sized building sits on a tile corner, so "the tile under
+ * the centre" is off-centre, and the scan order adds a top-left bias on top.
+ */
+function openTileNear(
+  grid: Grid,
+  fx: number,
+  fy: number,
+  gx: number,
+  gy: number,
+  sx: number,
+  sy: number,
+  maxRadius: number,
+): { tx: number; ty: number } | null {
+  let best: { tx: number; ty: number } | null = null;
+  let bestGoal = Infinity;
+  let bestStart = Infinity;
+  let foundAt = -1;
+  for (let r = 1; r <= maxRadius; r++) {
+    // One extra ring after the first hit: the off-centre goal tile can put a
+    // closer candidate one ring further out.
+    if (foundAt >= 0 && r > foundAt + 1) break;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const nx = gx + dx;
+        const ny = gy + dy;
+        if (!grid.passable(nx, ny)) continue;
+        if (foundAt < 0) foundAt = r;
+        const dGoal = Math.round(((nx + 0.5 - fx) ** 2 + (ny + 0.5 - fy) ** 2) * 100);
+        const dStart = (nx - sx) ** 2 + (ny - sy) ** 2;
+        if (dGoal < bestGoal || (dGoal === bestGoal && dStart < bestStart)) {
+          bestGoal = dGoal;
+          bestStart = dStart;
+          best = { tx: nx, ty: ny };
+        }
+      }
+    }
+  }
+  return best;
 }
 
 /**
@@ -108,7 +154,7 @@ export class PathFinder {
     if (!grid.inBounds(sx, sy) || !grid.inBounds(gx, gy)) return [];
 
     if (!grid.passable(gx, gy)) {
-      const alt = nearestPassable(grid, gx, gy, 14);
+      const alt = openTileNear(grid, gxWorld / TILE, gyWorld / TILE, gx, gy, sx, sy, 14);
       if (!alt) return [];
       gx = alt.tx;
       gy = alt.ty;

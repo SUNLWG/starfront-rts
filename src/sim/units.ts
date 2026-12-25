@@ -8,11 +8,13 @@ import {
 } from './defs';
 import type { UnitDef } from './defs';
 import { EKind, TICK_RATE } from './types';
-import type { Entity } from './types';
+import type { Entity, ResourceKind } from './types';
 import { acquireTarget, canEngage, tryAttack } from './combat';
 import type { World } from './world';
 
 const DT = 1 / TICK_RATE;
+/** Haul labels are cosmetic; they stop spawning once a fight crowds the effect list. */
+const HAUL_TEXT_BUDGET = 120;
 /** How close a unit must get to a waypoint before moving on to the next. */
 const WAYPOINT_SLACK = TILE * 0.45;
 
@@ -115,7 +117,7 @@ export function stepToward(
 }
 
 /** One step of raw movement toward a point, respecting terrain. */
-function nudge(w: World, e: Entity, def: { speed: number; flying?: boolean }, tx: number, ty: number): boolean {
+function nudge(w: World, e: Entity, def: { speed: number; flying?: boolean; worker?: boolean }, tx: number, ty: number): boolean {
   const dx = tx - e.x;
   const dy = ty - e.y;
   const d = Math.hypot(dx, dy);
@@ -123,7 +125,9 @@ function nudge(w: World, e: Entity, def: { speed: number; flying?: boolean }, tx
 
   const terrainMul = def.flying ? 1 : w.grid.speedMul(worldToTile(e.x), worldToTile(e.y));
   const factionMul =
-    !def.flying && e.kind === EKind.Unit && e.owner !== 0 ? w.factionOf(e.owner).specialty.groundSpeed : 1;
+    !def.flying && e.kind === EKind.Unit && e.owner !== 0 && !def.worker
+      ? w.factionOf(e.owner).specialty.groundSpeed
+      : 1;
   const step = def.speed * DT * terrainMul * factionMul;
   const nx = e.x + (dx / d) * Math.min(step, d);
   const ny = e.y + (dy / d) * Math.min(step, d);
@@ -394,7 +398,7 @@ function doHarvest(w: World, e: Entity, def: UnitDef): void {
   e.harvestTimer--;
   if (e.harvestTimer > 0) return;
 
-  const per = node.resKind === 'scrap' ? SCRAP_PER_TRIP : LUMEN_PER_TRIP;
+  const per = cargoPerTrip(w, e, node.resKind);
   const taken = Math.min(per, node.amount);
   node.amount -= taken;
   node.hp = node.amount;
@@ -417,6 +421,13 @@ function doHarvest(w: World, e: Entity, def: UnitDef): void {
 
   e.order.kind = 'returnCargo';
   clearPath(e);
+}
+
+/** How much one trip yields for this worker, after its faction's cargo bonus. */
+export function cargoPerTrip(w: World, e: Entity, kind: ResourceKind): number {
+  const base = kind === 'scrap' ? SCRAP_PER_TRIP : LUMEN_PER_TRIP;
+  const mul = e.owner !== 0 ? w.factionOf(e.owner).specialty.cargoMul : 1;
+  return Math.floor(base * mul);
 }
 
 function doReturnCargo(w: World, e: Entity, def: UnitDef): void {
@@ -462,6 +473,20 @@ function doReturnCargo(w: World, e: Entity, def: UnitDef): void {
   } else {
     p.scrap += e.cargo;
     p.scrapMined += e.cargo;
+  }
+  // Factions that haul big loads show each one landing, so the bonus reads
+  // on screen rather than only in the resource counter.
+  if (w.factionOf(e.owner).specialty.cargoMul > 1 && w.effects.length < HAUL_TEXT_BUDGET) {
+    w.effects.push({
+      kind: 'gain',
+      x: e.x,
+      y: e.y - e.radius - 4,
+      age: 0,
+      life: 30,
+      size: e.cargo,
+      color: e.cargoKind === 'lumen' ? '#9ff0ff' : w.factionOf(e.owner).accent,
+      label: `+${e.cargo}`,
+    });
   }
   e.cargo = 0;
   e.cargoKind = null;

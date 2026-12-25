@@ -1437,3 +1437,220 @@ describe('faction specialties', () => {
     expect(run('wayfarer', 'drifter') / run('concord', 'lancer')).toBeGreaterThan(1.08);
   });
 });
+
+import { tickProjectiles, tryAttack } from '../src/sim/combat';
+import { cargoPerTrip } from '../src/sim/units';
+import { LUMEN_PER_TRIP, SCRAP_PER_TRIP } from '../src/sim/defs';
+import type { Entity } from '../src/sim/types';
+
+describe('faction signatures', () => {
+  /** A duel with every starting unit cleared away, and its scrap snapshot taken after. */
+  const cleared = (seed: number, a: FactionId, b: FactionId) => {
+    const w = duel(seed, a, b);
+    for (const e of w.entities) if (e.kind === EKind.Unit) w.kill(e);
+    w.compact();
+    w.effects.length = 0;
+    return w;
+  };
+  const hqOf = (w: ReturnType<typeof duel>, pid: PlayerId) =>
+    w.entities.find(
+      (e) => e.alive && e.owner === pid && e.defId === FACTIONS[w.players[pid].faction].hq,
+    )!;
+  const reindex = (w: ReturnType<typeof duel>) => {
+    w.spatial.clear();
+    for (const e of w.entities) if (e.alive) w.spatial.insert(e.id, e.x, e.y);
+  };
+  const salvageFor = (defId: string) =>
+    Math.round(unitDef(defId).costScrap * FACTIONS.concord.specialty.salvageFraction);
+
+  describe('Concord Salvage Rights', () => {
+    it('pays a cut of an enemy unit that dies near a finished Concord structure', () => {
+      const w = cleared(31, 'concord', 'tessellate');
+      const hq = hqOf(w, 1);
+      const foe = w.spawnUnit('shard', 2, hq.x + 3 * TILE, hq.y);
+      const before = [w.players[1].scrap, w.players[2].scrap];
+      w.damage(foe, 9999, 1);
+      expect(foe.alive).toBe(false);
+      expect(w.players[1].scrap - before[0]).toBe(salvageFor('shard'));
+      expect(w.players[2].scrap, 'the Tessellate owner earns nothing').toBe(before[1]);
+      const fx = w.effects.filter((f) => f.kind === 'gain');
+      expect(fx).toHaveLength(1);
+      expect(fx[0].label).toBe(`+${salvageFor('shard')}`);
+    });
+
+    it('pays nothing for Concord’s own losses', () => {
+      const w = cleared(32, 'concord', 'wayfarer');
+      const hq = hqOf(w, 1);
+      const mine = w.spawnUnit('lancer', 1, hq.x, hq.y + 3 * TILE);
+      const before = w.players[1].scrap;
+      w.kill(mine);
+      expect(w.players[1].scrap - before).toBe(0);
+    });
+
+    it('fires exactly once per death, however many lethal hits land in a step', () => {
+      const w = cleared(33, 'concord', 'tessellate');
+      const hq = hqOf(w, 1);
+      const foe = w.spawnUnit('phantom', 2, hq.x + 2 * TILE, hq.y);
+      const before = w.players[1].scrap;
+      w.deferDeaths = true;
+      w.damage(foe, 9999, 1);
+      w.damage(foe, 9999, 1);
+      w.damage(foe, 9999, 1);
+      expect(w.players[1].scrap, 'deferred: nothing paid before the flush').toBe(before);
+      w.deferDeaths = false;
+      w.flushDeaths();
+      w.kill(foe);
+      w.flushDeaths();
+      expect(w.players[1].scrap - before).toBe(salvageFor('phantom'));
+      expect(w.effects.filter((f) => f.kind === 'gain')).toHaveLength(1);
+    });
+
+    it('pays exactly once for a kill made by real combat inside the step loop', () => {
+      const w = cleared(34, 'concord', 'tessellate');
+      const hq = hqOf(w, 1);
+      const shooter = w.spawnUnit('lancer', 1, hq.x + 4 * TILE, hq.y);
+      const foe = w.spawnUnit('mote', 2, hq.x + 6 * TILE, hq.y);
+      foe.hp = 5;
+      const before = w.players[1].scrap;
+      for (let i = 0; i < 90 && foe.alive; i++) stepWorld(w, []);
+      expect(foe.alive).toBe(false);
+      for (let i = 0; i < 30; i++) stepWorld(w, []);
+      expect(shooter.alive).toBe(true);
+      expect(w.players[1].scrap - before).toBe(salvageFor('mote'));
+    });
+
+    it('pays nothing far from Concord structures, or near an unfinished one', () => {
+      const w = cleared(35, 'concord', 'tessellate');
+      const far = hqOf(w, 2);
+      const foe = w.spawnUnit('shard', 2, far.x, far.y + 2 * TILE);
+      const before = w.players[1].scrap;
+      w.kill(foe);
+      expect(w.players[1].scrap).toBe(before);
+
+      const site = w.spawnBuilding('forge', 1, Math.floor(far.x / TILE) + 4, Math.floor(far.y / TILE) + 4, false);
+      const other = w.spawnUnit('shard', 2, site.x, site.y + 2 * TILE);
+      w.kill(other);
+      expect(w.players[1].scrap).toBe(before);
+    });
+  });
+
+  describe('Tessellate Refraction', () => {
+    /** Shoots `target` with a fresh unit and lets the bolt land. */
+    const volley = (w: ReturnType<typeof duel>, shooter: Entity, target: Entity) => {
+      reindex(w);
+      shooter.attackCd = 0;
+      expect(tryAttack(w, shooter, unitDef(shooter.defId), target)).toBe(true);
+      for (let i = 0; i < 60 && w.projectiles.some((p) => p.alive); i++) tickProjectiles(w);
+    };
+
+    it('arcs a direct hit to one nearby enemy for a fraction of the damage', () => {
+      const w = cleared(41, 'tessellate', 'concord');
+      const x = 30 * TILE, y = 30 * TILE;
+      const shooter = w.spawnUnit('shard', 1, x, y);
+      const target = w.spawnUnit('scorcher', 2, x + 3 * TILE, y);
+      const second = w.spawnUnit('lancer', 2, x + 4.5 * TILE, y);
+      volley(w, shooter, target);
+      const dmg = unitDef('shard').damage;
+      const frac = FACTIONS.tessellate.specialty.refractFraction;
+      expect(unitDef('scorcher').hp - target.hp).toBe(dmg - unitDef('scorcher').armor);
+      expect(unitDef('lancer').hp - second.hp).toBe(Math.round(dmg * frac) - unitDef('lancer').armor);
+      const arcs = w.effects.filter((f) => f.kind === 'arc');
+      expect(arcs).toHaveLength(1);
+      expect([arcs[0].x2, arcs[0].y2]).toEqual([second.x, second.y]);
+    });
+
+    it('never arcs to an ally, and never back into the target it struck', () => {
+      const w = cleared(42, 'tessellate', 'concord');
+      const x = 30 * TILE, y = 30 * TILE;
+      const shooter = w.spawnUnit('shard', 1, x, y);
+      const target = w.spawnUnit('lancer', 2, x + 3 * TILE, y);
+      // A friendly unit hugging the target, and no other enemy anywhere near.
+      const friend = w.spawnUnit('prism', 1, x + 3.6 * TILE, y);
+      volley(w, shooter, target);
+      expect(friend.hp).toBe(unitDef('prism').hp);
+      expect(unitDef('lancer').hp - target.hp, 'struck once, not twice').toBe(unitDef('shard').damage);
+      expect(w.effects.filter((f) => f.kind === 'arc')).toHaveLength(0);
+    });
+
+    it('jumps only once even inside a crowd', () => {
+      const w = cleared(43, 'tessellate', 'concord');
+      const x = 30 * TILE, y = 30 * TILE;
+      const shooter = w.spawnUnit('shard', 1, x, y);
+      const target = w.spawnUnit('scorcher', 2, x + 3 * TILE, y);
+      const crowd = [0, 1, 2, 3].map((i) => w.spawnUnit('lancer', 2, x + 3 * TILE + Math.cos(i * 1.6) * 40, y + Math.sin(i * 1.6) * 40));
+      volley(w, shooter, target);
+      expect(crowd.filter((u) => u.hp < u.maxHp)).toHaveLength(1);
+      expect(w.effects.filter((f) => f.kind === 'arc')).toHaveLength(1);
+    });
+
+    it('is Tessellate-only and skips splash weapons', () => {
+      const run = (f: FactionId, shooterId: string) => {
+        const w = cleared(44, f, f === 'concord' ? 'tessellate' : 'concord');
+        const x = 30 * TILE, y = 30 * TILE;
+        const shooter = w.spawnUnit(shooterId, 1, x, y);
+        const target = w.spawnUnit(f === 'concord' ? 'prism' : 'scorcher', 2, x + 4 * TILE, y);
+        // Outside any splash radius, inside the refraction radius.
+        const bystander = w.spawnUnit(f === 'concord' ? 'shard' : 'lancer', 2, x + 6.5 * TILE, y);
+        volley(w, shooter, target);
+        return bystander.hp < bystander.maxHp;
+      };
+      expect(run('tessellate', 'shard')).toBe(true);
+      expect(run('concord', 'lancer')).toBe(false);
+      expect(run('tessellate', 'obelisk')).toBe(false);
+    });
+  });
+
+  describe('Wayfarer Scavengers', () => {
+    it('lets Wayfarer workers, and only Wayfarer workers, carry a bigger load', () => {
+      const mul = FACTIONS.wayfarer.specialty.cargoMul;
+      expect(mul).toBeGreaterThan(1);
+      const w = cleared(51, 'wayfarer', 'concord');
+      const porter = w.spawnUnit('porter', 1, 10 * TILE, 10 * TILE);
+      const drone = w.spawnUnit('drone', 2, 12 * TILE, 10 * TILE);
+      expect(cargoPerTrip(w, porter, 'scrap')).toBe(Math.floor(SCRAP_PER_TRIP * mul));
+      expect(cargoPerTrip(w, porter, 'lumen')).toBe(Math.floor(LUMEN_PER_TRIP * mul));
+      expect(cargoPerTrip(w, drone, 'scrap')).toBe(SCRAP_PER_TRIP);
+      expect(cargoPerTrip(w, drone, 'lumen')).toBe(LUMEN_PER_TRIP);
+      expect(cargoPerTrip(w, porter, 'scrap')).toBeGreaterThan(SCRAP_PER_TRIP);
+    });
+
+    it('banks the bigger haul through the real harvest loop, with a visible +N', () => {
+      const haul = (f: FactionId) => {
+        const w = cleared(52, f, f === 'wayfarer' ? 'concord' : 'wayfarer');
+        const hq = hqOf(w, 1);
+        const node = w.entities
+          .filter((e) => e.alive && e.kind === EKind.Resource && e.resKind === 'scrap')
+          .sort((a, b) => Math.hypot(a.x - hq.x, a.y - hq.y) - Math.hypot(b.x - hq.x, b.y - hq.y))[0];
+        const worker = w.spawnUnit(FACTIONS[f].worker, 1, hq.x, hq.y + hq.radius + TILE);
+        reindex(w);
+        applyCommand(w, 1, { k: 'order', ids: [worker.id], x: node.x, y: node.y, targetId: node.id, attackMove: false });
+        const before = w.players[1].scrap;
+        let carried = 0;
+        for (let i = 0; i < 30 * 40 && w.players[1].scrap === before; i++) {
+          stepWorld(w, []);
+          carried = Math.max(carried, worker.cargo);
+        }
+        const gains = w.effects.filter((fx) => fx.kind === 'gain');
+        return { carried, banked: w.players[1].scrap - before, labels: gains.length };
+      };
+      const way = haul('wayfarer');
+      const con = haul('concord');
+      expect(way.carried).toBe(Math.floor(SCRAP_PER_TRIP * FACTIONS.wayfarer.specialty.cargoMul));
+      expect(way.banked).toBe(way.carried);
+      expect(way.labels, 'Wayfarer hauls float a +N').toBe(1);
+      expect(con.carried).toBe(SCRAP_PER_TRIP);
+      expect(con.banked).toBe(SCRAP_PER_TRIP);
+      expect(con.labels).toBe(0);
+    });
+  });
+
+  it('describes every signature on the faction picker in a sentence or two', () => {
+    for (const id of FACTION_IDS) {
+      const sp = FACTIONS[id].specialty;
+      expect(sp.name.length).toBeGreaterThan(0);
+      const sentences = sp.text.split(/(?<=\.)\s+/).filter(Boolean);
+      expect(sentences.length).toBeGreaterThanOrEqual(1);
+      expect(sentences.length).toBeLessThanOrEqual(2);
+    }
+  });
+});
