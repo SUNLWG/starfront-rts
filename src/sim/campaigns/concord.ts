@@ -22,6 +22,7 @@ export const CONCORD_CAMPAIGN: Mission[] = [
       'Half the landing crates went into a sinkhole on the drop, so you start lean. Train drones until you have eight. The Arsenal needs a Forge standing first and 80 lumen, so put a couple of drones on the glowing seams.',
     ],
     objective: { kind: 'build', text: 'Build an Arsenal and keep 8 drones working', defId: 'arsenal', count: 1, workers: 8 },
+    firstWaveAt: 150,
     enemies: [{ faction: 'tessellate', difficulty: 'cadet' }],
     startScrap: 0,
     transmissions: [
