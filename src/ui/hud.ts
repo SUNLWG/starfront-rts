@@ -600,9 +600,18 @@ export class Hud {
       const def = buildingDef(e.defId);
       this.selEl.dataset.bid = String(e.id);
       const mine = e.owner === this.pid;
+      // A site with nobody on it never finishes; say so, or a stalled build
+      // looks exactly like one in progress.
+      const idleSite =
+        mine &&
+        e.underConstruction &&
+        !this.world.entities.some(
+          (u) => u.alive && u.owner === this.pid && u.kind === EKind.Unit && u.order.kind === 'build' && u.order.targetId === e.id,
+        );
       const status = e.underConstruction
-        ? `<div class="sel-progress"><small>Under construction</small>
-             <div class="pbar"><span data-bind="build"></span></div><i data-bind="buildpct"></i></div>`
+        ? `<div class="sel-progress"><small>${idleSite ? 'Construction halted' : 'Under construction'}</small>
+             <div class="pbar"><span data-bind="build"></span></div><i data-bind="buildpct"></i></div>
+           ${idleSite ? '<div class="sel-note warn">No worker on site. Select a worker and right-click the site to resume.</div>' : ''}`
         : e.mobility && e.mobility !== 'anchored'
           ? `<div class="sel-note">${e.mobility === 'walking' ? 'On the move' : e.mobility === 'packing' ? 'Packing up' : 'Anchoring'}</div>`
           : '';
