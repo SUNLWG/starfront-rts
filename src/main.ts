@@ -1197,6 +1197,9 @@ function boot(): void {
     canyon: 'A deep gorge with two crossings.',
     archipelago: 'Island bases linked by narrow bridges.',
     fortress: 'Walled bases with one entrance each.',
+    crater: 'A cliff-ringed crater with one breach per base. The richest ground is inside.',
+    glacier: 'A frozen lake slows every army crossing the middle.',
+    highlands: 'Mesas split the map into lanes. Flanks and chokepoints everywhere.',
   };
   const difficultyNotes: Record<AiDifficulty, string> = {
     recruit: 'For learning: a small, slow army. First attack around minute 7, always announced.',

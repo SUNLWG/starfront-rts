@@ -1,6 +1,6 @@
 import { Grid, TILE, Terrain } from '../engine/grid';
 import { Rng } from '../engine/math';
-import { createMatch } from '../sim/mapgen';
+import { MAP_TYPES, createMatch } from '../sim/mapgen';
 import type { MapType } from '../sim/mapgen';
 import type { World } from '../sim/world';
 
@@ -52,7 +52,7 @@ interface TerrainPalette {
   grit: number;
   rough: RGB;
   roughB: RGB;
-  roughStyle: 'rubble' | 'water';
+  roughStyle: 'rubble' | 'water' | 'ice';
   stone: RGB;
   rockTop: RGB;
   rockHi: RGB;
@@ -157,6 +157,72 @@ export const TERRAIN_PALETTES: Record<MapType, TerrainPalette> = {
     craters: 0.003,
     void: '#06070a',
     scorch: '10,10,12',
+  },
+  // Charred basalt around an old impact, ash slopes and rust-red cracks.
+  crater: {
+    groundA: [58, 52, 49],
+    groundB: [44, 40, 40],
+    drift: [98, 86, 76],
+    grit: 9,
+    rough: [70, 52, 41],
+    roughB: [50, 38, 32],
+    roughStyle: 'rubble',
+    stone: [104, 90, 80],
+    rockTop: [52, 47, 51],
+    rockHi: [108, 96, 100],
+    rockLo: [24, 21, 25],
+    wall: [36, 28, 27],
+    wallDark: [13, 10, 11],
+    strata: 0.6,
+    crack: 'rgba(70,24,10,0.5)',
+    paving: false,
+    craters: 0.009,
+    void: '#080606',
+    scorch: '14,8,6',
+  },
+  // Twilight snowfield, blue ice and dark frozen crags.
+  glacier: {
+    groundA: [96, 104, 114],
+    groundB: [80, 88, 100],
+    drift: [156, 166, 178],
+    grit: 7,
+    rough: [104, 136, 158],
+    roughB: [58, 88, 116],
+    roughStyle: 'ice',
+    stone: [140, 150, 162],
+    rockTop: [72, 82, 98],
+    rockHi: [162, 176, 196],
+    rockLo: [30, 36, 50],
+    wall: [44, 52, 68],
+    wallDark: [18, 22, 32],
+    strata: 0.35,
+    crack: 'rgba(20,30,46,0.45)',
+    paving: false,
+    craters: 0.001,
+    void: '#06080c',
+    scorch: '16,18,22',
+  },
+  // Moss-green uplands, weathered sandstone mesas and loose scree.
+  highlands: {
+    groundA: [62, 70, 52],
+    groundB: [50, 58, 44],
+    drift: [98, 108, 78],
+    grit: 9,
+    rough: [76, 74, 63],
+    roughB: [57, 57, 49],
+    roughStyle: 'rubble',
+    stone: [122, 118, 104],
+    rockTop: [96, 90, 76],
+    rockHi: [152, 144, 122],
+    rockLo: [42, 40, 34],
+    wall: [58, 50, 40],
+    wallDark: [24, 21, 17],
+    strata: 0.8,
+    crack: 'rgba(18,18,12,0.5)',
+    paving: false,
+    craters: 0.002,
+    void: '#060805',
+    scorch: '12,12,8',
   },
 };
 
@@ -285,7 +351,7 @@ export function detectMapType(world: World, seed: number): MapType {
   const target = world.grid.terrain;
   let best: MapType = 'ashfall';
   let bestScore = -1;
-  for (const mt of ['ashfall', 'canyon', 'archipelago', 'fortress'] as MapType[]) {
+  for (const mt of MAP_TYPES) {
     try {
       const probe = createMatch({ seed, players, mapType: mt }).grid.terrain;
       if (probe.length !== target.length) continue;
@@ -775,6 +841,7 @@ export class TerrainLayer {
     const p = this.pal;
     const n = this.noise;
     const water = p.roughStyle === 'water';
+    const ice = p.roughStyle === 'ice';
     const [gAr, gAg, gAb] = p.groundA;
     const [gBr, gBg, gBb] = p.groundB;
     let r: number;
@@ -838,6 +905,27 @@ export class TerrainLayer {
           qr += (120 - qr) * shore * 0.35;
           qg += (132 - qg) * shore * 0.35;
           qb += (124 - qb) * shore * 0.35;
+        }
+      } else if (ice) {
+        // Clearer toward the middle, milky near the edge.
+        const depth = smooth01(0.5, 1.1, rf) * 0.8;
+        qr = p.rough[0] + (p.roughB[0] - p.rough[0]) * depth;
+        qg = p.rough[1] + (p.roughB[1] - p.rough[1]) * depth;
+        qb = p.rough[2] + (p.roughB[2] - p.rough[2]) * depth;
+        // Long wind-polished streaks, and thin white pressure cracks.
+        const streak = (n(wx * 0.015 + wy * 0.04 + 300, wy * 0.015 - wx * 0.008 + 50) - 0.5) * 0.34;
+        const ck = n(wx * 0.08 + 400, wy * 0.08 + 500);
+        const crack = Math.abs(ck - 0.5) < 0.01 ? 1 : 0;
+        const fleck = hash2(wx * 7 + 3, wy * 7 + 9) > 0.985 ? 1 : 0;
+        qr = qr * (1 + streak) + crack * 46 + fleck * 30;
+        qg = qg * (1 + streak) + crack * 50 + fleck * 30;
+        qb = qb * (1 + streak) + crack * 52 + fleck * 30;
+        // Snow banked up where the ice meets land.
+        const shore = 1 - Math.min(1, Math.abs(rf - 0.5) / 0.08);
+        if (shore > 0) {
+          qr += (178 - qr) * shore * 0.55;
+          qg += (188 - qg) * shore * 0.55;
+          qb += (198 - qb) * shore * 0.55;
         }
       } else {
         const blot = n(wx * 0.9 + 70, wy * 0.9 + 90);
@@ -1026,7 +1114,7 @@ export class TerrainLayer {
       });
     };
 
-    const water = p.roughStyle === 'water';
+    const liquid = p.roughStyle !== 'rubble';
     // Placement follows the smooth fields rather than whole tiles, so
     // scatter hugs the same organic outlines the pixels do and never lines up
     // into tile-sized squares.
@@ -1054,11 +1142,11 @@ export class TerrainLayer {
           if (rng.chance(0.04) && open(sx, sy)) addStone(sx, sy, 2.6 + rng.next() * 2, p.stone);
           sx = at(x, 3);
           sy = at(y, 3);
-          if (!water && rng.chance(0.035) && open(sx, sy)) addScrapBit(sx, sy);
+          if (!liquid && rng.chance(0.035) && open(sx, sy)) addScrapBit(sx, sy);
           if (rng.chance(p.craters) && open(x + TILE / 2, y + TILE / 2) && this.solid(tx, ty, Terrain.Plain)) {
             addCrater(x + TILE / 2, y + TILE / 2, 6 + rng.next() * 9);
           }
-        } else if (kind === Terrain.Rough && !water) {
+        } else if (kind === Terrain.Rough && !liquid) {
           const count = 7 + ((rng.next() * 5) | 0);
           for (let i = 0; i < count; i++) {
             const sx = x - 6 + rng.next() * (TILE + 12);
@@ -1069,7 +1157,7 @@ export class TerrainLayer {
           const by = at(y, 3);
           if (rng.chance(0.35) && rubble(bx, by)) addStone(bx, by, 3 + rng.next() * 2.5, p.stone);
           if (p.paving && rng.chance(0.25) && rubble(bx + 4, by - 3)) addScrapBit(bx + 4, by - 3);
-        } else if (kind === Terrain.Rough && water) {
+        } else if (kind === Terrain.Rough && liquid) {
           const sx = at(x, 4);
           const sy = at(y, 4);
           if (rng.chance(0.05) && this.Q(sx, sy) > 0.8 && this.R(sx, sy) < 0.3) addStone(sx, sy, 1.5 + rng.next() * 2, p.rockTop);
