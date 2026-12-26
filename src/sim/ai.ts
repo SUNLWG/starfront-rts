@@ -224,7 +224,7 @@ const PROFILES: Record<AiDifficulty, DifficultyProfile> = {
     turrets: 3,
     firstPushSupply: [28, 40],
     pushGrowth: 10,
-    firstPushMinute: [4.5, 6.5],
+    firstPushMinute: [5.5, 7],
     expandMinute: [4, 6],
     expandChance: 1,
     upgradeMinute: [3.5, 6],
@@ -238,16 +238,19 @@ const PROFILES: Record<AiDifficulty, DifficultyProfile> = {
     retreatRatio: 1.3,
     cohesive: true,
     adapt: 0.4,
-    ...NO_CAP,
+    // A soft ceiling for the opening, so the default level wins with waves
+    // rather than one overwhelming push at minute six; lifted after minute 9.
+    armyCapBase: 20,
+    armyCapPerMinute: 5,
+    armyCapMax: 200,
     trainGapSeconds: 0,
     buildGapSeconds: 2,
     waveCooldown: 45,
     waveLimited: false,
-    waveLimitEndsMinute: 0,
+    waveLimitEndsMinute: 9,
     raidSeconds: Infinity,
-    // No forced wait: its gather already gives the warning time, and campaign
-    // missions are tuned to its timing.
-    musterSeconds: 0,
+    // Long enough between "massing" and "incoming" for the warning to matter.
+    musterSeconds: 18,
     announces: true,
     scouts: true,
     miningBonus: 0,
@@ -676,7 +679,7 @@ export class AiController {
   private balanceGathering(w: World, units: Entity[], buildings: Entity[]): void {
     if (w.tick % (TICK_RATE * 2) !== 0) return;
     const miners = units.filter((e) => unitDef(e.defId).worker && e.order.kind === 'harvest');
-    if (miners.length < 6) return;
+    if (miners.length < 3) return;
     const info = FACTIONS[w.players[this.pid].faction];
     const teched = buildings.some((b) => b.defId === info.techBuilding && !b.underConstruction);
     // Enough banked: send the lumen crew back to scrap, which everything
@@ -1154,7 +1157,9 @@ export class AiController {
     const hold = { scrap: this.reserve.scrap, lumen: this.reserve.lumen };
     const spare = (scrap: number, lumen: number) => {
       if (!guarded) return me.scrap >= scrap && me.lumen >= lumen;
-      return me.scrap - scrap >= hold.scrap && me.lumen - lumen >= hold.lumen;
+      // A lumen reserve only holds back things that cost lumen: with no
+      // lumen income it would otherwise freeze all production forever.
+      return me.scrap - scrap >= hold.scrap && (lumen === 0 || me.lumen - lumen >= hold.lumen);
     };
 
     const cap = this.armyCap(w);

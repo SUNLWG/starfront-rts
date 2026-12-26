@@ -4,6 +4,9 @@ import { createMatch } from '../sim/mapgen';
 import type { MapType } from '../sim/mapgen';
 import type { World } from '../sim/world';
 
+/** Time a frame may spend painting terrain chunks before using placeholders. */
+const FRAME_PAINT_BUDGET_MS = 12;
+
 /**
  * Procedural terrain, rasterised once per match into fixed-size chunk canvases.
  *
@@ -1031,9 +1034,18 @@ export class TerrainLayer {
     const r0 = Math.max(0, Math.floor(y0 / CHUNK));
     const c1 = Math.min(this.cols - 1, Math.floor(x1 / CHUNK));
     const r1 = Math.min(this.rows - 1, Math.floor(y1 / CHUNK));
+    // A chunk costs 70-90 ms to paint, so a whole screenful painted at once
+    // froze the first frame for seconds. Paint within a small per-frame
+    // budget and show a quick tile-coloured placeholder until each is ready.
+    const t0 = performance.now();
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
-        const canvas = this.ensure(r * this.cols + c);
+        const index = r * this.cols + c;
+        if (!this.chunks[index] && performance.now() - t0 > FRAME_PAINT_BUDGET_MS) {
+          this.drawPlaceholder(ctx, c, r);
+          continue;
+        }
+        const canvas = this.ensure(index);
         const ox = c * CHUNK - GUTTER;
         const oy = r * CHUNK - GUTTER;
         // Clip the source to the view so the compositor skips hidden pixels.
@@ -1046,6 +1058,30 @@ export class TerrainLayer {
       }
     }
     this.queueIdle();
+  }
+
+  /** Flat ground and rock colours for a chunk that is not painted yet. */
+  private drawPlaceholder(ctx: CanvasRenderingContext2D, c: number, r: number): void {
+    const p = this.pal;
+    const rgb = (v: number[]) => `rgb(${v[0]},${v[1]},${v[2]})`;
+    const x0 = c * CHUNK;
+    const y0 = r * CHUNK;
+    const w = Math.min(CHUNK, this.grid.worldW - x0);
+    const h = Math.min(CHUNK, this.grid.worldH - y0);
+    ctx.fillStyle = rgb(p.groundA);
+    ctx.fillRect(x0, y0, w, h);
+    const tx0 = Math.floor(x0 / TILE);
+    const ty0 = Math.floor(y0 / TILE);
+    const tx1 = Math.min(this.grid.w - 1, Math.floor((x0 + w - 1) / TILE));
+    const ty1 = Math.min(this.grid.h - 1, Math.floor((y0 + h - 1) / TILE));
+    ctx.fillStyle = rgb(p.rockTop);
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        if (this.grid.terrain[this.grid.idx(tx, ty)] === Terrain.Rock) {
+          ctx.fillRect(tx * TILE, ty * TILE, TILE, TILE);
+        }
+      }
+    }
   }
 
   /**

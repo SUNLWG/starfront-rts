@@ -506,7 +506,7 @@ export class Hud {
     setText(rb.supply, `${p.supplyUsed}/${p.supplyCap}`);
     setText(rb.clock, `${mm}:${ss}`);
     // Supply-blocked pulses until fixed; an empty purse just dims.
-    rb.supplyBox.classList.toggle('blocked', p.supplyUsed >= p.supplyCap);
+    rb.supplyBox.classList.toggle('blocked', !p.defeated && p.supplyCap > 0 && p.supplyUsed >= p.supplyCap);
     rb.scrapBox.classList.toggle('empty', p.scrap < 25);
     rb.lumenBox.classList.toggle('empty', p.lumen < 25 && p.lumenMined > 0);
   }
@@ -1143,6 +1143,22 @@ export class Hud {
 
   private renderBanner(): void {
     const w = this.world;
+    if (w.winner === 0 && w.players[this.pid]?.defeated) {
+      // Knocked out while allies fight on: say so and offer a way out,
+      // instead of leaving a silent spectator view.
+      if (this.bannerFor === -1) return;
+      this.bannerFor = -1;
+      this.bannerEl.className = 'lose eliminated';
+      this.bannerEl.innerHTML = `
+        <div class="banner-card">
+          <div class="banner-kicker">${escapeHtml(FACTIONS[w.players[this.pid].faction].name)}</div>
+          <h1>Eliminated</h1>
+          <p class="banner-sub">Your forces are gone, but your allies fight on. Keep watching, or leave the match.</p>
+          <button id="replay">Quit to title</button>
+        </div>`;
+      this.bannerEl.querySelector('#replay')?.addEventListener('click', () => window.location.reload());
+      return;
+    }
     if (w.winner === 0) {
       if (this.bannerFor !== 0) {
         this.bannerEl.className = 'hidden';

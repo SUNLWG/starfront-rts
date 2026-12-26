@@ -49,7 +49,10 @@ export const CONCORD_CAMPAIGN: Mission[] = [
       'Salvage rights apply on the crossing: every lattice body that breaks near your structures pays half its scrap back to the crews. Make the lattice come to your Bulwarks, and let the wreckage pay for the next one.',
     ],
     objective: { kind: 'survive', text: 'Hold the crossing for seven minutes', seconds: 420 },
-    enemies: [{ faction: 'tessellate', difficulty: 'veteran' }],
+    enemies: [
+      { faction: 'tessellate', difficulty: 'veteran' },
+      { faction: 'tessellate', difficulty: 'cadet' },
+    ],
     startScrap: 600,
     transmissions: [
       { at: 8, from: 'Marshal Oduya', text: 'Relief column is rolling. Seven minutes. Bulwarks on the crossing, not in the back yard.' },

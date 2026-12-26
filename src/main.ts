@@ -322,6 +322,8 @@ class Game {
         this.view.placing = null;
         return;
       }
+      // Right-click cancels an armed attack-move and gives a plain order.
+      this.setAttackMoveArmed(false);
       this.issueContextOrder(p.x, p.y);
       return;
     }
@@ -337,6 +339,13 @@ class Game {
 
     if (this.view.placing) {
       this.tryPlace();
+      return;
+    }
+    // A (then left-click) is the attack-move convention: the click is the
+    // target, not a new selection.
+    if (this.attackMoveArmed) {
+      this.issueContextOrder(p.x, p.y);
+      this.setAttackMoveArmed(false);
       return;
     }
 
@@ -444,13 +453,18 @@ class Game {
       if (this.helpOpen) this.toggleHelp();
       else if (this.menuOpen) this.toggleMenu(false);
       else if (this.view.placing) this.view.placing = null;
+      else if (this.attackMoveArmed) this.setAttackMoveArmed(false);
       else this.view.selection.clear();
       return;
     }
     if (k === ' ') {
       e.preventDefault();
+      // Space does nothing behind the pause menu, so closing the menu never
+      // leaves the game silently frozen.
+      if (this.menuOpen) return;
       this.manualPause = !this.manualPause;
       this.paused = this.manualPause || this.menuOpen;
+      this.byId('app')?.classList.toggle('space-paused', this.manualPause);
       return;
     }
 
@@ -609,7 +623,13 @@ class Game {
   private attackMoveArmed = false;
 
   private armAttackMove(): void {
-    this.attackMoveArmed = true;
+    if (this.selectedMine().some((e) => e.kind === EKind.Unit)) this.setAttackMoveArmed(true);
+  }
+
+  /** Arms or clears attack-move, showing the armed state as a target cursor. */
+  private setAttackMoveArmed(on: boolean): void {
+    this.attackMoveArmed = on;
+    this.canvas.classList.toggle('attack-armed', on);
   }
 
   private issueContextOrder(sx: number, sy: number): void {
@@ -657,7 +677,7 @@ class Game {
       targetId: target ? target.id : -1,
       attackMove: this.attackMoveArmed,
     });
-    this.attackMoveArmed = false;
+    this.setAttackMoveArmed(false);
   }
 
   private ping(x: number, y: number, hostile: boolean): void {
@@ -728,7 +748,10 @@ class Game {
     // Send the closest worker; the rest keep mining. The choice is made here
     // and travels in the command, because picking it independently on each
     // client would iterate a Set whose order is not shared.
-    const builder = nearestWorker(workers, this.view.placeTileX, this.view.placeTileY);
+    // Prefer a worker that is not already building: taking the builder off
+    // its site would leave that site half-finished with nobody on it.
+    const free = workers.filter((e) => e.order.kind !== 'build');
+    const builder = nearestWorker(free.length > 0 ? free : workers, this.view.placeTileX, this.view.placeTileY);
     if (!builder) return;
 
     this.audio.play('place');

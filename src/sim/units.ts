@@ -103,7 +103,12 @@ export function stepToward(
   if (Math.abs(after - before) < 0.01) {
     e.stuckTicks++;
     if (e.stuckTicks === 24 && e.repathCd <= 0) {
+      // setMoveTarget zeroes the counter; keep it, or a unit whose new path
+      // is the old path would re-plan every 24 ticks forever and never reach
+      // the recovery below.
+      const stuck = e.stuckTicks;
       setMoveTarget(w, e, tx, ty);
+      e.stuckTicks = stuck;
     } else if (e.stuckTicks > 90) {
       e.stuckTicks = 0;
       clearPath(e);

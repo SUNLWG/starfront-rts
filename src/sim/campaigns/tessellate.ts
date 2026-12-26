@@ -79,7 +79,7 @@ export const TESSELLATE_CAMPAIGN: Mission[] = [
       'Spread out. One Seedcore cannot mine this much ground. A second Seedcore on another island doubles the harvest and halves what a single raid can take from you.',
     ],
     objective: { kind: 'gather', text: 'Mine 6,000 scrap', scrap: 6000 },
-    enemies: [{ faction: 'concord', difficulty: 'veteran' }],
+    enemies: [{ faction: 'concord', difficulty: 'warlord' }],
     transmissions: [
       { at: 10, from: 'Facet Ninth', text: 'The islands taste of old foundries. Good scrap, deep down. Start the motes.' },
       { at: 60, from: 'Archivist-shard', text: 'Ash is already falling on the western bridges. We have less time here than the numbers say.' },

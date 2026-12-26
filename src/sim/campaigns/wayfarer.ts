@@ -108,7 +108,7 @@ export const WAYFARER_CAMPAIGN: Mission[] = [
     ],
     objective: { kind: 'survive', text: 'Hold the road head for 7 minutes', seconds: 420 },
     enemies: [
-      { faction: 'concord', difficulty: 'veteran' },
+      { faction: 'concord', difficulty: 'warlord' },
       { faction: 'tessellate', difficulty: 'veteran' },
     ],
     startScrap: 800,
