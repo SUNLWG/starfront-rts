@@ -1222,3 +1222,8 @@ button.qslot:focus-visible { outline: 2px solid var(--fa); outline-offset: 1px; 
 
 /* A construction site nobody is working on. */
 .sel-note.warn { color: #ffb27a; }
+
+/* Short screens: the idle-panel hint would be clipped, so drop it. */
+@media (max-height: 760px) {
+  .sel-empty em { display: none; }
+}

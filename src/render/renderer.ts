@@ -548,8 +548,10 @@ export class Renderer {
       }
     }
 
+    // A foundation's HP climbs as it is built, so its health bar would read
+    // as critical damage; the progress bar below says everything instead.
     const damaged = e.hp < e.maxHp;
-    if (damaged || view.selection.has(e.id)) {
+    if (!e.underConstruction && (damaged || view.selection.has(e.id))) {
       this.healthBar(
         ctx,
         bx,
@@ -676,6 +678,16 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(x, y + def.radius * 0.5, def.radius * 0.82, 0.15, Math.PI - 0.15);
       ctx.stroke();
+      ctx.restore();
+    } else {
+      // Zoomed far out the art is a few pixels wide: a solid team-colour disc
+      // keeps armies (and how big they are) readable at a glance.
+      ctx.save();
+      ctx.globalAlpha = 0.6;
+      ctx.fillStyle = pal.body;
+      ctx.beginPath();
+      ctx.arc(x, y, def.radius * 1.05, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
