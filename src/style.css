@@ -172,14 +172,21 @@ button {
   pointer-events: none;
   opacity: 0;
   z-index: 5;
-  box-shadow: inset 0 0 120px 10px rgba(239, 95, 82, 0.55);
+  /* A thin edge glow that pulses, rather than a solid band over the field. */
+  box-shadow: inset 0 0 60px 2px rgba(239, 95, 82, 0.5);
   transition: opacity 240ms ease-out;
 }
 
-#alarm.on { opacity: 1; }
+#alarm.on { opacity: 1; animation: alarm-pulse 1.4s ease-in-out infinite; }
+
+@keyframes alarm-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   #alarm { transition: none; }
+  #alarm.on { animation: none; opacity: 0.8; }
 }
 
 /* ------------------------------------------------------- in-game chrome -- */
