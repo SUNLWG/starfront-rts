@@ -108,7 +108,7 @@ export const TESSELLATE_CAMPAIGN: Mission[] = [
       { faction: 'concord', difficulty: 'veteran' },
       { faction: 'concord', difficulty: 'veteran' },
     ],
-    allies: [{ faction: 'wayfarer', difficulty: 'cadet' }],
+    allies: [{ faction: 'wayfarer', difficulty: 'veteran' }],
     transmissions: [
       { at: 8, from: 'Old Marrow', text: 'Never thought I’d share a fire with a rock that talks. Keep your edges off my porters and we’ll get along.' },
       { at: 75, from: 'Tamsin', text: 'Scouted their line. Kestrels over the Arsenal, Juggernauts behind the Bulwarks. They mean it this time.' },

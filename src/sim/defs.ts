@@ -1476,9 +1476,9 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     specialty: {
       ...NO_SPECIALTY,
       name: 'Refraction',
-      text: 'Ranged unit shots arc to a second nearby enemy unit for 30% damage. Your forces regenerate after 5 seconds out of combat.',
+      text: 'Ranged unit shots arc to a second nearby enemy unit for 15% damage. Your forces regenerate after 5 seconds out of combat.',
       regenPerSec: 0.015,
-      refractFraction: 0.3,
+      refractFraction: 0.15,
       refractRadius: 3,
     },
   },

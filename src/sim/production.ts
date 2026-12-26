@@ -1,4 +1,4 @@
-import { TILE } from '../engine/grid';
+import { TILE, worldToTile } from '../engine/grid';
 import { buildingDef, unitDef } from './defs';
 import { EKind } from './types';
 import type { Entity, PlayerId } from './types';
@@ -137,8 +137,19 @@ export function tickBuilding(w: World, e: Entity): void {
       unit.depotId = e.id;
     }
   } else if (rallyDist > TILE) {
+    // Fan new units out around the rally point (a golden-angle spiral keyed
+    // on the unit id) instead of stacking them all on one spot.
+    const k = unit.id % 14;
+    const ang = unit.id * 2.399963;
+    const r = k === 0 ? 0 : TILE * 0.55 * Math.sqrt(k);
+    let rx = e.rallyX + Math.cos(ang) * r;
+    let ry = e.rallyY + Math.sin(ang) * r;
+    if (!w.grid.passable(worldToTile(rx), worldToTile(ry))) {
+      rx = e.rallyX;
+      ry = e.rallyY;
+    }
     unit.order.kind = 'move';
-    setMoveTarget(w, unit, e.rallyX, e.rallyY);
+    setMoveTarget(w, unit, rx, ry);
   }
 }
 

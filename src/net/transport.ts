@@ -1,6 +1,21 @@
 import type { InputFrame } from './lockstep';
 import type { PeerConnection } from './peer';
 import type { PlayerId } from '../sim/types';
+import { isValidCommand } from '../sim/commands';
+import type { GameCommand } from '../sim/commands';
+
+/**
+ * Commands from the wire, minus anything malformed. Every client filters the
+ * same relayed payload the same way, so a bad or version-mismatched command is
+ * dropped everywhere instead of throwing inside one client's tick loop.
+ */
+function cleanCommands(raw: unknown): GameCommand[] {
+  return Array.isArray(raw) ? raw.filter(isValidCommand) : [];
+}
+
+function validTick(t: unknown): t is number {
+  return typeof t === 'number' && Number.isInteger(t) && t >= 0;
+}
 
 /**
  * How a client exchanges lockstep traffic with the rest of the match.
@@ -62,7 +77,8 @@ export class HostTransport implements MatchTransport {
     // The sender's identity comes from the connection it arrived on, not from
     // the payload, so a guest cannot submit commands as another player.
     if (msg.t === 'f') {
-      const frame: InputFrame = { tick: msg.tick, pid: fromPid, cmds: msg.cmds as never[] };
+      if (!validTick(msg.tick)) return;
+      const frame: InputFrame = { tick: msg.tick, pid: fromPid, cmds: cleanCommands(msg.cmds) as never[] };
       this.onFrame?.(frame);
       this.relay(fromPid, JSON.stringify({ ...msg, pid: fromPid }));
     } else if (msg.t === 'c') {
@@ -118,7 +134,8 @@ export class GuestTransport implements MatchTransport {
       return;
     }
     if (msg.t === 'f') {
-      this.onFrame?.({ tick: msg.tick, pid: msg.pid, cmds: msg.cmds as never[] });
+      if (!validTick(msg.tick)) return;
+      this.onFrame?.({ tick: msg.tick, pid: msg.pid, cmds: cleanCommands(msg.cmds) as never[] });
     } else if (msg.t === 'c') {
       this.onChecksum?.(msg.tick, msg.pid, msg.sum);
     }
