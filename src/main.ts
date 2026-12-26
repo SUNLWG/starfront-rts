@@ -285,7 +285,12 @@ class Game {
         this.toggleHelp();
       });
     const restart = this.byId('gm-restart');
-    if (restart) this.on(restart, 'click', () => this.onRestart());
+    // A restart is local: in a match with other people it would leave them
+    // waiting on a game this client no longer plays, so it is hidden there.
+    if (restart) {
+      restart.classList.toggle('hidden', !this.net.isSolo);
+      this.on(restart, 'click', () => this.onRestart());
+    }
     const quit = this.byId('gm-quit');
     if (quit) this.on(quit, 'click', () => this.onQuit());
   }
@@ -307,6 +312,15 @@ class Game {
     this.byId('gamemenu')?.classList.add('hidden');
     this.byId('help')?.classList.add('hidden');
     this.byId('alarm')?.classList.remove('on');
+    // Close the connection so the other players see a clean drop instead of
+    // waiting on this client forever.
+    if (this.transport) {
+      this.transport.onFrame = null;
+      this.transport.onChecksum = null;
+      this.transport.onDrop = null;
+      this.transport.close();
+      this.transport = null;
+    }
   }
 
   private canvasPos(e: MouseEvent): { x: number; y: number } {
@@ -831,6 +845,7 @@ class Game {
   }
 
   private onRestart(): void {
+    if (!this.net.isSolo) return;
     const cfg = this.config;
     this.destroy();
     // Same roster and map, fresh seed.
