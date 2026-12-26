@@ -43,8 +43,11 @@ export class LockstepNet {
   private lastDrained = -1;
   /** frames[tick][pid] = that player's commands for that tick. */
   private frames = new Map<number, Map<PlayerId, GameCommand[]>>();
-  /** Players who have dropped; they stop being required to advance a tick. */
-  private readonly dropped = new Set<PlayerId>();
+  /**
+   * Players who have dropped, with the last tick they still count for. Every
+   * client gets the same cut tick, so they all stop waiting at the same point.
+   */
+  private readonly dropped = new Map<PlayerId, number>();
 
   constructor(localPid: PlayerId, humanPids: PlayerId[], buffer = NET_BUFFER) {
     this.localPid = localPid;
@@ -120,15 +123,20 @@ export class LockstepNet {
   }
 
   /** A player who has disconnected no longer blocks the simulation. */
-  drop(pid: PlayerId): void {
-    this.dropped.add(pid);
+  drop(pid: PlayerId, afterTick = -1): void {
+    this.dropped.set(pid, afterTick);
+  }
+
+  private isDropped(pid: PlayerId, tick: number): boolean {
+    const after = this.dropped.get(pid);
+    return after !== undefined && tick > after;
   }
 
   /** Whether every player still in the match has reported for `tick`. */
   canAdvance(tick: number): boolean {
     const byPid = this.frames.get(tick);
     for (const pid of this.humanPids) {
-      if (this.dropped.has(pid)) continue;
+      if (this.isDropped(pid, tick)) continue;
       if (!byPid?.has(pid)) return false;
     }
     return true;
@@ -137,7 +145,7 @@ export class LockstepNet {
   /** Which players are holding the simulation up — for the stall notice. */
   waitingOn(tick: number): PlayerId[] {
     const byPid = this.frames.get(tick);
-    return this.humanPids.filter((p) => !this.dropped.has(p) && !byPid?.has(p));
+    return this.humanPids.filter((p) => !this.isDropped(p, tick) && !byPid?.has(p));
   }
 
   /**

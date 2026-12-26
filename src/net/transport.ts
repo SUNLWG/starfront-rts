@@ -28,7 +28,8 @@ function validTick(t: unknown): t is number {
 export interface MatchTransport {
   onFrame: ((f: InputFrame) => void) | null;
   onChecksum: ((tick: number, pid: PlayerId, sum: number) => void) | null;
-  onDrop: ((pid: PlayerId) => void) | null;
+  /** `afterTick`: the last tick the player still counts for (-1: none). */
+  onDrop: ((pid: PlayerId, afterTick: number) => void) | null;
   sendFrame(f: InputFrame): void;
   broadcastChecksum(tick: number, sum: number): void;
   close(): void;
@@ -36,7 +37,8 @@ export interface MatchTransport {
 
 type Wire =
   | { t: 'f'; tick: number; pid: PlayerId; cmds: unknown[] }
-  | { t: 'c'; tick: number; pid: PlayerId; sum: number };
+  | { t: 'c'; tick: number; pid: PlayerId; sum: number }
+  | { t: 'd'; pid: PlayerId; after: number };
 
 /**
  * Host side of a star topology: every guest holds one connection to the host,
@@ -50,10 +52,12 @@ type Wire =
 export class HostTransport implements MatchTransport {
   onFrame: ((f: InputFrame) => void) | null = null;
   onChecksum: ((tick: number, pid: PlayerId, sum: number) => void) | null = null;
-  onDrop: ((pid: PlayerId) => void) | null = null;
+  onDrop: ((pid: PlayerId, afterTick: number) => void) | null = null;
 
   /** Guest connections by the player slot each one drives. */
   private peers = new Map<PlayerId, PeerConnection>();
+  /** Highest frame tick relayed for each guest: the cut tick if it drops. */
+  private lastTick = new Map<PlayerId, number>();
 
   constructor(private localPid: PlayerId) {}
 
@@ -63,7 +67,12 @@ export class HostTransport implements MatchTransport {
     peer.onMessage = (data) => this.handle(pid, data);
     peer.onDisconnected = () => {
       this.peers.delete(pid);
-      this.onDrop?.(pid);
+      // Everyone stops waiting for this player after the last tick the host
+      // relayed for them. The notice follows those frames on the same ordered
+      // channel, so every guest holds them before it applies the cut.
+      const after = this.lastTick.get(pid) ?? -1;
+      this.relay(pid, JSON.stringify({ t: 'd', pid, after }));
+      this.onDrop?.(pid, after);
     };
   }
 
@@ -78,6 +87,7 @@ export class HostTransport implements MatchTransport {
     // the payload, so a guest cannot submit commands as another player.
     if (msg.t === 'f') {
       if (!validTick(msg.tick)) return;
+      this.lastTick.set(fromPid, Math.max(this.lastTick.get(fromPid) ?? -1, msg.tick));
       const frame: InputFrame = { tick: msg.tick, pid: fromPid, cmds: cleanCommands(msg.cmds) as never[] };
       this.onFrame?.(frame);
       this.relay(fromPid, JSON.stringify({ ...msg, pid: fromPid }));
@@ -115,7 +125,7 @@ export class HostTransport implements MatchTransport {
 export class GuestTransport implements MatchTransport {
   onFrame: ((f: InputFrame) => void) | null = null;
   onChecksum: ((tick: number, pid: PlayerId, sum: number) => void) | null = null;
-  onDrop: ((pid: PlayerId) => void) | null = null;
+  onDrop: ((pid: PlayerId, afterTick: number) => void) | null = null;
 
   constructor(
     private peer: PeerConnection,
@@ -123,7 +133,7 @@ export class GuestTransport implements MatchTransport {
     private hostPid: PlayerId,
   ) {
     peer.onMessage = (data) => this.handle(data);
-    peer.onDisconnected = () => this.onDrop?.(this.hostPid);
+    peer.onDisconnected = () => this.onDrop?.(this.hostPid, -1);
   }
 
   private handle(data: string): void {
@@ -138,6 +148,8 @@ export class GuestTransport implements MatchTransport {
       this.onFrame?.({ tick: msg.tick, pid: msg.pid, cmds: cleanCommands(msg.cmds) as never[] });
     } else if (msg.t === 'c') {
       this.onChecksum?.(msg.tick, msg.pid, msg.sum);
+    } else if (msg.t === 'd' && typeof msg.after === 'number') {
+      this.onDrop?.(msg.pid, msg.after);
     }
   }
 

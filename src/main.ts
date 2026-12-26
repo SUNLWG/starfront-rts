@@ -134,8 +134,8 @@ class Game {
     if (transport) {
       transport.onFrame = (f) => this.net.receive(f);
       transport.onChecksum = (tick, pid, sum) => this.checksums.record(tick, pid, sum);
-      transport.onDrop = (pid) => {
-        this.net.drop(pid);
+      transport.onDrop = (pid, afterTick) => {
+        this.net.drop(pid, afterTick);
         this.world.notice(`${this.world.players[pid]?.name ?? `Player ${pid}`} left`, PID);
       };
     }
