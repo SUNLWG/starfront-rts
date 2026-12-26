@@ -1,6 +1,6 @@
 import { AiController } from './ai';
 import type { AiDifficulty } from './ai';
-import { evaluateObjective, missionToConfig, prepareMissionWorld } from './campaign';
+import { applyMissionTiming, evaluateObjective, missionToConfig, prepareMissionWorld } from './campaign';
 import type { Mission } from './campaign';
 import { createMatch } from './mapgen';
 import { activeSlots, toPlayerSetups } from './match';
@@ -31,6 +31,7 @@ export function playMission(
   const ais = activeSlots(cfg)
     .filter((s) => s.kind === 'ai')
     .map((s) => new AiController(s.id, s.aiDifficulty));
+  applyMissionTiming(ais, m, w, 1);
   if (standIn !== 'idle') ais.push(new AiController(1, standIn));
 
   const limit = maxMinutes * 60 * TICK_RATE;

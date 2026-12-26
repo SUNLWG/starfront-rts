@@ -419,6 +419,13 @@ export class AiController {
   private minedSeen = { scrap: 0, lumen: 0 };
   private bonusCarry = { scrap: 0, lumen: 0 };
 
+  /**
+   * Campaign override: the tick of this AI's first attack, so a mission's
+   * radio warnings line up with when the enemy actually arrives. The first
+   * wave goes with whatever it has (a patrol, early on). Null: the profile's.
+   */
+  firstPushAt: number | null = null;
+
   constructor(pid: PlayerId, difficulty: AiDifficulty) {
     this.pid = pid;
     this.difficulty = difficulty;
@@ -464,6 +471,10 @@ export class AiController {
             : rng.range(1.0, 1.35),
       scoutTick: p.scouts ? Math.round(rng.range(1.75, 2.75) * MINUTE) : Infinity,
     };
+    if (this.firstPushAt !== null) {
+      persona.firstPushTick = this.firstPushAt;
+      persona.firstPushSupply = Math.min(persona.firstPushSupply, 8);
+    }
     this.nextPushSupply = persona.firstPushSupply;
     return persona;
   }

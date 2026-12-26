@@ -68,6 +68,11 @@ export interface Mission {
   transmissions?: Transmission[];
   /** Shown on the victory screen: what the win meant for the story. */
   debrief?: string;
+  /**
+   * Seconds into the mission when enemy AIs launch their first attack, so the
+   * radio warnings land just before it. Omit to use each AI's own timing.
+   */
+  firstWaveAt?: number;
   /** A head start, where the mission wants the player past the opening. */
   startScrap?: number;
   startLumen?: number;
@@ -126,6 +131,19 @@ export function prepareMissionWorld(w: World, m: Mission, pid: PlayerId): void {
   const p = w.players[pid];
   if (m.startScrap !== undefined) p.scrap = m.startScrap;
   if (m.startLumen !== undefined) p.lumen = m.startLumen;
+}
+
+/** Applies a mission's first-wave timing to the AIs hostile to the player. */
+export function applyMissionTiming(
+  ais: { pid: PlayerId; firstPushAt: number | null }[],
+  m: Mission,
+  w: World,
+  pid: PlayerId,
+): void {
+  if (m.firstWaveAt === undefined) return;
+  for (const ai of ais) {
+    if (ai.pid !== pid && w.isHostile(pid, ai.pid)) ai.firstPushAt = Math.round(m.firstWaveAt * TICK_RATE);
+  }
 }
 
 /** Transmissions whose time falls in (prevTick, tick]. */

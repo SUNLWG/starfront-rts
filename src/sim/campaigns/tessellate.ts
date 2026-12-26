@@ -21,6 +21,8 @@ export const TESSELLATE_CAMPAIGN: Mission[] = [
       'We are not large enough to decide anything. Grow. Raise a Crucible to shape defenders, then a Conflux to think with, and keep eight motes working to feed them both.',
       'Concord drill teams are already on the surface above the archive. They do not know we are here, but they will find us within minutes. When they come, Shards hit from just beyond the reach of their Lancers.',
     ],
+    // The first enemy wave launches here, just after the radio warns of it.
+    firstWaveAt: 200,
     objective: {
       kind: 'build',
       text: 'Grow a Conflux and have 8 motes',
@@ -52,6 +54,8 @@ export const TESSELLATE_CAMPAIGN: Mission[] = [
       'We will not chase them off the valley. We will take away their ability to protect the drills. Destroy every Forge in the gorge and the rest of their line will pull back to the Depot on its own.',
       'Shards outrange Lancers, and we mend out of combat. Fight, step back, let the lattice close, fight again. Bulwarks will slow us — go around them, not through them. And every Shard bolt refracts on into a second soldier standing close to the first, so let their columns bunch up before you open fire.',
     ],
+    // The first enemy wave launches here, just after the radio warns of it.
+    firstWaveAt: 145,
     objective: { kind: 'destroyRole', text: 'Destroy every Concord Forge', role: 'Military' },
     enemies: [{ faction: 'concord', difficulty: 'cadet' }],
     startScrap: 600,
@@ -78,6 +82,8 @@ export const TESSELLATE_CAMPAIGN: Mission[] = [
       'Concord wants the same islands to build their evacuation ships, and they are no longer pretending to be polite about it. Mine 6,000 scrap before they can stop you.',
       'Spread out. One Seedcore cannot mine this much ground. A second Seedcore on another island doubles the harvest and halves what a single raid can take from you.',
     ],
+    // The first enemy wave launches here, just after the radio warns of it.
+    firstWaveAt: 115,
     objective: { kind: 'gather', text: 'Mine 6,000 scrap', scrap: 6000 },
     enemies: [{ faction: 'concord', difficulty: 'warlord' }],
     transmissions: [
@@ -103,6 +109,8 @@ export const TESSELLATE_CAMPAIGN: Mission[] = [
       'So we asked a different question. The Ferryman cannot cross the canyon blind once the ash comes in; he needs a light to steer by. Put the cell in the mast and the relay sings again: a beacon for his ferry, and the names for us. His price is that we keep Concord off the caravans until the road to the mast is clear.',
       'Concord has decided to take the cell by force: two companies, one dug in on each side of the fortress road. Level their Depots and there is no one left to take it. The caravans will fight beside you, but they are not soldiers. Do not let them carry this alone.',
     ],
+    // The first enemy wave launches here, just after the radio warns of it.
+    firstWaveAt: 115,
     objective: { kind: 'destroyHQ', text: 'Destroy every Concord Depot' },
     enemies: [
       { faction: 'concord', difficulty: 'veteran' },
@@ -132,6 +140,8 @@ export const TESSELLATE_CAMPAIGN: Mission[] = [
       'Not every Concord crew got the Marshal’s message, or believes it. Rogue drill companies want the mast torn down for scrap before the storm, and they are coming from both sides of the valley.',
       'Do not go out to meet them. Build Spikes, keep Obelisks behind them, and let the lattice mend between waves. Nine minutes. Then the city lives somewhere the ash cannot reach.',
     ],
+    // The first enemy wave launches here, just after the radio warns of it.
+    firstWaveAt: 95,
     objective: { kind: 'survive', text: 'Hold the mast for 9 minutes while the archive is copied', seconds: 540 },
     enemies: [
       { faction: 'concord', difficulty: 'veteran' },

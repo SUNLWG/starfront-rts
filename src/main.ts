@@ -14,6 +14,7 @@ import {
   evaluateObjective,
   markCompleted,
   missionById,
+  applyMissionTiming,
   prepareMissionWorld,
   transmissionsDue,
 } from './sim/campaign';
@@ -151,6 +152,7 @@ class Game {
     this.ais = activeSlots(config)
       .filter((s) => s.kind === 'ai')
       .map((s) => new AiController(s.id, s.aiDifficulty));
+    if (this.mission) applyMissionTiming(this.ais, this.mission, this.world, config.localPid);
 
     const seed = config.seed;
 

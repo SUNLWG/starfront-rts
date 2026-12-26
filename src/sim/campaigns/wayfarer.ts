@@ -20,6 +20,8 @@ export const WAYFARER_CAMPAIGN: Mission[] = [
       'Old Marrow has said it. Pack the Caravan and walk it to fresh ground at least twelve tiles out. Something glassy has started growing up through the old cuts, and it does not like the sound of our drills.',
       'Packing up costs 75 lumen and you start with none, so put a porter on the lumen vent first; our porters haul more per trip than anyone else’s, so it will not take long. Then select the Caravan, press P to fold it up, and right-click fresh ground; it anchors itself when it arrives (P plants it early). A walking Caravan trains nothing and takes no cargo, so the trip is the dangerous part. Keep it short and keep a few guns beside it.',
     ],
+    // The first enemy wave launches here, just after the radio warns of it.
+    firstWaveAt: 120,
     objective: { kind: 'relocate', text: 'Anchor the Caravan 12 tiles from the spent seam', tiles: 12 },
     enemies: [{ faction: 'tessellate', difficulty: 'cadet' }],
     transmissions: [
@@ -46,6 +48,8 @@ export const WAYFARER_CAMPAIGN: Mission[] = [
       'Marrow’s rule is that we do not take from people who are short. Concord is not short. Level both depots and the stores are ours to carry off. The Kettle clan’s caravan is riding with us; they are hungrier than we are and twice as loud.',
       'Concord structures shrug off a quarter of every hit, so pinpricks will not bring a depot down. Raise a Workshop, mass Drifters and Ramblers, and use your quicker wheels to hit one depot with everything before the other can send help.',
     ],
+    // The first enemy wave launches here, just after the radio warns of it.
+    firstWaveAt: 230,
     objective: { kind: 'destroyHQ', text: 'Level both Concord salvage depots' },
     enemies: [
       { faction: 'concord', difficulty: 'cadet' },
@@ -77,6 +81,8 @@ export const WAYFARER_CAMPAIGN: Mission[] = [
       'You do not sell to people who think they can simply take it. Before Marrow sits down with either of them, draw up an escort big enough to make both sides do arithmetic.',
       'An army only counts while it is alive. Build two Workshops and keep a Bivouac ahead of your supply, and keep the escort at home behind a Picket or two instead of spending it on the first fight that comes along.',
     ],
+    // The first enemy wave launches here, just after the radio warns of it.
+    firstWaveAt: 175,
     objective: { kind: 'army', text: 'Field an escort of 64 army supply', supply: 64 },
     enemies: [
       { faction: 'concord', difficulty: 'veteran' },

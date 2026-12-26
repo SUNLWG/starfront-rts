@@ -151,3 +151,22 @@ describe('campaign content', () => {
     }
   });
 });
+
+describe('mission first-wave timing', () => {
+  it('moves only hostile AIs\u2019 first attack to the mission\u2019s time', async () => {
+    const { applyMissionTiming, missionToConfig, CAMPAIGN } = await import('../src/sim/campaign');
+    const { AiController } = await import('../src/sim/ai');
+    const { activeSlots } = await import('../src/sim/match');
+    const base = CAMPAIGN.find((m) => m.allies && m.allies.length > 0)!;
+    const m = { ...base, firstWaveAt: 100 };
+    const cfg = missionToConfig(m);
+    const w = createMatch({ seed: cfg.seed, players: toPlayerSetups(cfg), mapType: cfg.mapType });
+    const ais = activeSlots(cfg).filter((s) => s.kind === 'ai').map((s) => new AiController(s.id, s.aiDifficulty));
+    applyMissionTiming(ais, m, w, 1);
+    for (const ai of ais) {
+      if (w.isHostile(1, ai.pid)) expect(ai.firstPushAt).toBe(100 * TICK_RATE);
+      else expect(ai.firstPushAt).toBeNull();
+    }
+    expect(ais.some((a) => a.firstPushAt === null)).toBe(true);
+  });
+});
