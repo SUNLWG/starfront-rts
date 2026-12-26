@@ -437,7 +437,9 @@ export class TerrainLayer {
       }
       this.queueIdle();
     };
-    if (ric) ric(run, { timeout: 400 });
+    // A chunk is a 70-90 ms job, so only run it when the browser is idle; the
+    // long timeout keeps the fill moving on a busy page without stuttering.
+    if (ric) ric(run, { timeout: 2500 });
     else setTimeout(() => run(null), 30);
   }
 
