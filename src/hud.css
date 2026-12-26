@@ -1202,3 +1202,20 @@ button.qslot:focus-visible { outline: 2px solid var(--fa); outline-offset: 1px; 
   #cmdcard .cmd-art { height: calc(100% - 27px); }
   #cmdcard .cmd-label { background: rgba(0, 0, 0, 0.55); }
 }
+
+/* Skirmish opening checklist: done steps fade, the next one is highlighted. */
+.first-steps span { position: relative; padding-left: 18px; font-size: 13px; opacity: 0.7; }
+.first-steps span::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.45em;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--fa);
+  transform: rotate(45deg);
+}
+.first-steps span.next { opacity: 1; color: #fff6e0; }
+.first-steps span.next::before { background: var(--fp); border-color: var(--fp); }
+.first-steps span.done { opacity: 0.45; text-decoration: line-through; }
+.first-steps span.done::before { background: var(--fa); }

@@ -1085,9 +1085,63 @@ export class Hud {
     this.noticeFeed = this.noticeEl.querySelector<HTMLElement>('.hud-feed');
   }
 
+  private firstSteps = false;
+  private firstStepsDone = false;
+  /** Steps stay ticked once reached, even if the count later drops. */
+  private stepsReached = [false, false, false, false];
+
+  /** Skirmish only: a self-ticking checklist of the opening moves. */
+  setFirstSteps(on: boolean): void {
+    this.firstSteps = on;
+  }
+
+  private firstStepsHtml(): string {
+    if (!this.firstSteps || this.firstStepsDone) return '';
+    const w = this.world;
+    const me = w.players[this.pid];
+    if (!me || me.defeated) return '';
+    const info = FACTIONS[me.faction];
+    let workers = 0;
+    let army = 0;
+    let supply = false;
+    let military = false;
+    for (const e of w.entities) {
+      if (!e.alive || e.owner !== this.pid) continue;
+      if (e.kind === EKind.Unit) {
+        if (unitDef(e.defId).worker) workers++;
+        else army++;
+      } else if (e.kind === EKind.Building && !e.underConstruction) {
+        if (e.defId === info.supplyBuilding) supply = true;
+        if (e.defId === info.militaryBuilding) military = true;
+      }
+    }
+    const steps: Array<[boolean, string]> = [
+      [workers >= 8, `Select your ${buildingDef(info.hq).name} and train workers (${Math.min(workers, 8)}/8)`],
+      [supply, `Select a worker and build a ${buildingDef(info.supplyBuilding).name} for more supply`],
+      [military, `Build a ${buildingDef(info.militaryBuilding).name} to train an army`],
+      [army >= 6, `Train an army (${Math.min(army, 6)}/6), then right-click the enemy base, or press A and click`],
+    ];
+    steps.forEach((s, i) => {
+      if (s[0]) this.stepsReached[i] = true;
+      s[0] = this.stepsReached[i];
+    });
+    // Retire the card once the opening is done, or after eight minutes.
+    if (steps.every((s) => s[0]) || w.tick > TICK_RATE * 60 * 8) {
+      this.firstStepsDone = true;
+      return '';
+    }
+    const next = steps.findIndex((s) => !s[0]);
+    return `<div class="objective first-steps">
+        <b>First steps</b>
+        ${steps
+          .map(([done, text], i) => `<span class="${done ? 'done' : i === next ? 'next' : ''}">${escapeHtml(text)}</span>`)
+          .join('')}
+      </div>`;
+  }
+
   private objectiveHtml(): string {
     const o = this.objective;
-    if (!o) return '';
+    if (!o) return this.firstStepsHtml();
     return `<div class="objective">
         <b>Objective</b>
         <span>${escapeHtml(o.text)}</span>

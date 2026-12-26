@@ -1016,6 +1016,7 @@ class Game {
     this.hud.setObjective(
       this.mission ? { text: this.mission.objective.text, progress: this.objectiveProgress } : null,
     );
+    this.hud.setFirstSteps(!this.mission);
     this.hud.update(this.view.selection, this.world.tick);
 
     requestAnimationFrame(this.frame);
