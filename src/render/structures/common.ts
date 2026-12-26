@@ -37,15 +37,18 @@ export function poly(ctx: Ctx, pts: number[][]): void {
   ctx.closePath();
 }
 
-/** Soft drop shadow down-right of a footprint, so structures sit on the ground. */
-export function groundShadow(ctx: Ctx, w: number, h: number): void {
+/**
+ * Soft drop shadow down-right of a footprint, so structures sit on the ground.
+ * `roundness` is the corner radius as a fraction of the shorter side (0.5 = round).
+ */
+export function groundShadow(ctx: Ctx, w: number, h: number, roundness = 0.12): void {
   ctx.save();
   const o = Math.max(2, Math.min(w, h) * 0.06);
-  const rr = Math.min(w, h) * 0.12;
+  const rr = Math.min(w, h) * roundness;
   // Wide faint penumbra, then the core shadow: a soft edge without blur.
   ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
   ctx.beginPath();
-  ctx.roundRect(-w / 2 + o * 0.6, -h / 2 + o * 0.9, w + o * 0.9, h + o * 0.9, rr * 1.4);
+  ctx.roundRect(-w / 2 + o * 0.6, -h / 2 + o * 0.9, w + o * 0.9, h + o * 0.9, Math.min(rr * 1.4, (Math.min(w, h) + o * 0.9) / 2));
   ctx.fill();
   ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
   ctx.beginPath();

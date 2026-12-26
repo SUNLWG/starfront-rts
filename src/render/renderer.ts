@@ -480,7 +480,8 @@ export class Renderer {
       // grid, scaffolding and the building rising behind a glowing work line.
       drawStructure(ctx, style, { ...art, facing: 0, build: e.buildProgress });
     } else {
-      groundShadow(ctx, w, h);
+      // Crystal structures are round-ish: a squared shadow pad shows around them.
+      groundShadow(ctx, w, h, style === 'crystal' ? 0.42 : 0.12);
       drawStructure(ctx, style, art);
     }
     ctx.restore();
