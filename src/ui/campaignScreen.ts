@@ -49,6 +49,11 @@ export class CampaignScreen {
     });
   }
 
+  /** Switches to a faction's tab (used when returning from one of its missions). */
+  openFaction(f: string): void {
+    if ((FACTION_IDS as string[]).includes(f)) this.faction = f as FactionId;
+  }
+
   /** Re-reads saved progress and repaints. Call every time the screen opens. */
   render(): void {
     const done = completedMissions();

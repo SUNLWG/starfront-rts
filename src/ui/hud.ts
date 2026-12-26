@@ -1281,11 +1281,19 @@ export class Hud {
           <div><small>Units lost</small><b>${me.unitsLost}</b></div>
         </div>
         ${standings}
-        <button id="replay">New match</button>
+        <button id="replay">${this.objective ? (won ? 'Next mission' : 'Back to campaign') : 'New match'}</button>
       </div>
     `;
     const btn = this.bannerEl.querySelector<HTMLButtonElement>('#replay');
-    if (btn) btn.addEventListener('click', () => window.location.reload());
+    const toCampaign = !!this.objective;
+    if (btn) {
+      btn.addEventListener('click', () => {
+        // Campaign missions land back on the campaign screen, where the next
+        // mission is now unlocked; skirmishes go to the title.
+        if (toCampaign) window.location.hash = `campaign-${me.faction}`;
+        window.location.reload();
+      });
+    }
   }
 }
 

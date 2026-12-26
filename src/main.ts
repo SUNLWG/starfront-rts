@@ -1210,6 +1210,14 @@ function boot(): void {
     });
   })();
 
+  // A finished campaign mission reloads here to pick the next one.
+  const back = /^#campaign(?:-(\w+))?$/.exec(location.hash);
+  if (back) {
+    history.replaceState(null, '', location.pathname + location.search);
+    if (back[1]) campaign?.openFaction(back[1]);
+    show('campaign');
+  }
+
   bootMultiplayer();
 }
 

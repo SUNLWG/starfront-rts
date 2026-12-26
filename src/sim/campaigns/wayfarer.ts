@@ -18,7 +18,7 @@ export const WAYFARER_CAMPAIGN: Mission[] = [
     briefing: [
       'The Low Spoon seam is finished. It has been finished for a week, and everyone has been pretending otherwise, because the relay on the ridge went quiet eleven days ago and nobody wanted to be the one to say we are on our own.',
       'Old Marrow has said it. Pack the Caravan and walk it to fresh ground at least twelve tiles out. Something glassy has started growing up through the old cuts, and it does not like the sound of our drills.',
-      'Packing up costs 75 lumen and you start with none, so put a porter on the lumen vent first; our porters haul a quarter more per trip than anyone else’s, so it will not take long. Then select the Caravan, press P to fold it up, and right-click fresh ground; it anchors itself when it arrives (P plants it early). A walking Caravan trains nothing and takes no cargo, so the trip is the dangerous part. Keep it short and keep a few guns beside it.',
+      'Packing up costs 75 lumen and you start with none, so put a porter on the lumen vent first; our porters haul more per trip than anyone else’s, so it will not take long. Then select the Caravan, press P to fold it up, and right-click fresh ground; it anchors itself when it arrives (P plants it early). A walking Caravan trains nothing and takes no cargo, so the trip is the dangerous part. Keep it short and keep a few guns beside it.',
     ],
     objective: { kind: 'relocate', text: 'Anchor the Caravan 12 tiles from the spent seam', tiles: 12 },
     enemies: [{ faction: 'tessellate', difficulty: 'cadet' }],
