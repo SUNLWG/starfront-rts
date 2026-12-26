@@ -181,6 +181,8 @@ export interface Effect {
   size: number;
   color: string;
   label?: string;
+  /** For 'dmg': the entity hit, so rapid hits merge into one number. */
+  targetId?: number;
   /** Second endpoint, for 'arc'. */
   x2?: number;
   y2?: number;

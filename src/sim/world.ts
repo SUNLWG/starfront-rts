@@ -446,7 +446,11 @@ export class World {
     // Floating combat text is the most numerous effect by far, so it yields
     // first when a big battle fills the queue. The check is on simulation
     // state, so every client drops the same ones.
-    if (this.effects.length < DMG_TEXT_BUDGET) {
+    // Rapid hits on one target fold into its newest number while that number
+    // is still fresh, so focus fire counts up instead of stacking unreadable
+    // digits on top of each other.
+    const merged = this.mergeDamageText(target.id, dealt);
+    if (!merged && this.effects.length < DMG_TEXT_BUDGET) {
       this.effects.push({
         kind: 'dmg',
         x: target.x,
@@ -456,12 +460,28 @@ export class World {
         size: dealt,
         color: dealt >= 25 ? '#ff9966' : dealt >= 12 ? '#ffdd77' : '#ffffff',
         label: String(dealt),
+        targetId: target.id,
       });
     }
     if (target.hp <= 0) {
       if (this.deferDeaths) this.dying.push(target);
       else this.kill(target);
     }
+  }
+
+  private mergeDamageText(targetId: number, dealt: number): boolean {
+    const fx = this.effects;
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const f = fx[i];
+      if (f.kind !== 'dmg' || f.targetId !== targetId) continue;
+      if (f.age > 7) return false;
+      f.size += dealt;
+      f.label = String(f.size);
+      f.color = f.size >= 25 ? '#ff9966' : f.size >= 12 ? '#ffdd77' : '#ffffff';
+      f.age = Math.min(f.age, 3);
+      return true;
+    }
+    return false;
   }
 
   kill(e: Entity): void {
