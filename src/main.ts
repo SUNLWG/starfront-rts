@@ -84,6 +84,14 @@ class Game {
 
   private accumulator = 0;
   private lastFrame = 0;
+  /**
+   * Canvas pixels per CSS pixel. Starts at the display density (capped at 2)
+   * and steps down while frames run slow: a Retina canvas is four times the
+   * pixels of a plain one, and fill rate is what slows most machines down.
+   */
+  private renderScale = Math.min(2, window.devicePixelRatio || 1);
+  private slowFrameMs = 0;
+  private quickFrameMs = 0;
   private paused = false;
   private keys = new Set<string>();
   private groups = new Map<number, number[]>();
@@ -200,7 +208,7 @@ class Game {
   // -- plumbing ------------------------------------------------------------
 
   private resize = (): void => {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = this.renderScale;
     const rect = this.canvas.getBoundingClientRect();
     this.canvas.width = Math.max(1, Math.round(rect.width * dpr));
     this.canvas.height = Math.max(1, Math.round(rect.height * dpr));
@@ -981,10 +989,40 @@ class Game {
     }
   }
 
+  /**
+   * Drops the render resolution a step after about two seconds of frames
+   * slower than ~40 fps. It never steps back up: bouncing between levels
+   * would be worse than either one.
+   */
+  private adaptResolution(rawDt: number): void {
+    // Tab switches and one-off hitches say nothing about steady speed.
+    if (rawDt > 150 || this.paused) return;
+    if (rawDt > 25) {
+      this.slowFrameMs += rawDt;
+    } else {
+      this.quickFrameMs += rawDt;
+      // A run of good frames forgives the odd slow one.
+      if (this.quickFrameMs > 1000) {
+        this.slowFrameMs = Math.max(0, this.slowFrameMs - 500);
+        this.quickFrameMs = 0;
+      }
+    }
+    if (this.slowFrameMs < 2000) return;
+    this.slowFrameMs = 0;
+    this.quickFrameMs = 0;
+    const steps = [2, 1.5, 1.25, 1];
+    const next = steps.find((s) => s < this.renderScale - 0.01);
+    if (next === undefined) return;
+    this.renderScale = next;
+    this.resize();
+  }
+
   private frame = (now: number): void => {
     if (!this.running) return;
-    const dtMs = Math.min(120, now - this.lastFrame);
+    const rawDt = now - this.lastFrame;
+    const dtMs = Math.min(120, rawDt);
     this.lastFrame = now;
+    this.adaptResolution(rawDt);
 
     this.panCamera(dtMs);
 

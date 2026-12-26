@@ -5,7 +5,15 @@ import type { MapType } from '../sim/mapgen';
 import type { World } from '../sim/world';
 
 /** Time a frame may spend painting terrain chunks before using placeholders. */
-const FRAME_PAINT_BUDGET_MS = 12;
+/**
+ * Terrain painting is sliced into row bands so no single frame pays for a
+ * whole chunk (70-90 ms, far more on a slow laptop). Each frame spends at
+ * most this much on chunks the camera needs; idle time does the rest.
+ */
+const FRAME_PAINT_BUDGET_MS = 4;
+/** For the first moments of a match, the view fills in faster. */
+const STARTUP_PAINT_BUDGET_MS = 40;
+const STARTUP_MS = 1500;
 
 /**
  * Procedural terrain, rasterised once per match into fixed-size chunk canvases.
@@ -325,6 +333,11 @@ export class TerrainLayer {
   paintMs = 0;
   private built = 0;
   private idleQueued = false;
+  /** Chunks part-way through painting, a band at a time, by index. */
+  private partials = new Map<number, { index: number; canvas: HTMLCanvasElement; img: ImageData; row: number }>();
+  /** Unpainted chunks the camera wanted this frame, painted before the rest. */
+  private wanted: number[] = [];
+  private readonly bornAt = performance.now();
   /** Vector details, bucketed by the chunks they overlap. */
   private details: Array<Array<(ctx: CanvasRenderingContext2D) => void>> = [];
   /** Decals stamped before their chunk was painted. */
@@ -382,10 +395,16 @@ export class TerrainLayer {
   }
 
   /** Paints one chunk (pixels, then details, then any queued decals). */
+  /** Paints a chunk to completion right now (tooling, and stamps). */
   private ensure(index: number): HTMLCanvasElement {
     const have = this.chunks[index];
     if (have) return have;
-    const t0 = performance.now();
+    const job = this.partials.get(index) ?? this.beginChunk(index);
+    this.paintJob(job, Infinity);
+    return this.chunks[index]!;
+  }
+
+  private beginChunk(index: number): { index: number; canvas: HTMLCanvasElement; img: ImageData; row: number } {
     const cx = index % this.cols;
     const cy = (index / this.cols) | 0;
     const c = document.createElement('canvas');
@@ -393,9 +412,62 @@ export class TerrainLayer {
     // fractional zoom never opens a hairline seam between them.
     c.width = Math.min(CHUNK, this.grid.worldW - cx * CHUNK) + GUTTER * 2;
     c.height = Math.min(CHUNK, this.grid.worldH - cy * CHUNK) + GUTTER * 2;
-    this.paintPixels(c, cx * CHUNK - GUTTER, cy * CHUNK - GUTTER);
     const ctx = c.getContext('2d');
+    const img = ctx ? ctx.createImageData(c.width, c.height) : new ImageData(c.width, c.height);
+    const job = { index, canvas: c, img, row: 0 };
+    this.partials.set(index, job);
+    return job;
+  }
+
+  /**
+   * Paints for up to `budgetMs`: camera-wanted chunks first, then any chunk
+   * already started, then the rest of the map. Returns false when there is
+   * nothing left to paint.
+   */
+  private paintSlice(budgetMs: number): boolean {
+    const t0 = performance.now();
+    for (;;) {
+      const index = this.pick();
+      if (index < 0) return false;
+      const job = this.partials.get(index) ?? this.beginChunk(index);
+      this.paintJob(job, budgetMs - (performance.now() - t0));
+      if (performance.now() - t0 >= budgetMs) {
+        this.paintMs += performance.now() - t0;
+        return true;
+      }
+    }
+  }
+
+  private pick(): number {
+    for (const i of this.wanted) if (!this.chunks[i]) return i;
+    for (const i of this.partials.keys()) return i;
+    return this.chunks.indexOf(null);
+  }
+
+  /** Paints bands of one chunk until it is done or the budget runs out. */
+  private paintJob(job: { index: number; canvas: HTMLCanvasElement; img: ImageData; row: number }, budgetMs: number): void {
+    const t0 = performance.now();
+    const ox = (job.index % this.cols) * CHUNK - GUTTER;
+    const oy = ((job.index / this.cols) | 0) * CHUNK - GUTTER;
+    const H = job.canvas.height;
+    // Rows cost roughly a third of a millisecond each; check the clock every
+    // few so a slice ends close to its budget.
+    while (job.row < H) {
+      const end = Math.min(H, job.row + 4);
+      this.paintRows(job.img, ox, oy, job.row, end);
+      job.row = end;
+      if (performance.now() - t0 >= budgetMs) break;
+    }
+    if (job.row >= H) this.finishChunk(job);
+  }
+
+  private finishChunk(job: { index: number; canvas: HTMLCanvasElement; img: ImageData }): void {
+    const index = job.index;
+    const cx = index % this.cols;
+    const cy = (index / this.cols) | 0;
+    const ctx = job.canvas.getContext('2d');
     if (ctx) {
+      ctx.putImageData(job.img, 0, 0);
       ctx.save();
       ctx.translate(GUTTER - cx * CHUNK, GUTTER - cy * CHUNK);
       for (const d of this.details[index]) d(ctx);
@@ -404,10 +476,9 @@ export class TerrainLayer {
     }
     this.details[index] = [];
     this.pendingStamps[index] = [];
-    this.chunks[index] = c;
+    this.chunks[index] = job.canvas;
     this.built++;
-    this.paintMs += performance.now() - t0;
-    return c;
+    this.partials.delete(index);
   }
 
   get complete(): boolean {
@@ -429,17 +500,15 @@ export class TerrainLayer {
     const ric = (globalThis as { requestIdleCallback?: (cb: (d: { timeRemaining(): number }) => void, o?: { timeout: number }) => number }).requestIdleCallback;
     const run = (deadline: { timeRemaining(): number } | null) => {
       this.idleQueued = false;
-      let next = this.chunks.indexOf(null);
-      while (next >= 0) {
-        this.ensure(next);
-        if (!deadline || deadline.timeRemaining() < 8) break;
-        next = this.chunks.indexOf(null);
-      }
+      // Use what idle time there is; when the page is never idle (the
+      // timeout fired) paint one small slice so the fill still creeps on.
+      const left = deadline ? deadline.timeRemaining() - 1 : 0;
+      this.paintSlice(Math.max(3, left));
       this.queueIdle();
     };
-    // A chunk is a 70-90 ms job, so only run it when the browser is idle; the
-    // long timeout keeps the fill moving on a busy page without stuttering.
-    if (ric) ric(run, { timeout: 2500 });
+    // Slices are small, so a short timeout keeps the fill moving on a busy
+    // page without ever costing a visible hitch.
+    if (ric) ric(run, { timeout: 250 });
     else setTimeout(() => run(null), 30);
   }
 
@@ -551,16 +620,13 @@ export class TerrainLayer {
 
   // --- pixel pass ----------------------------------------------------------
 
-  private paintPixels(canvas: HTMLCanvasElement, ox: number, oy: number): void {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const W = canvas.width;
-    const H = canvas.height;
-    const img = ctx.createImageData(W, H);
+  /** Fills rows [rowStart, rowEnd) of a chunk image whose top-left is (ox, oy). */
+  private paintRows(img: ImageData, ox: number, oy: number, rowStart: number, rowEnd: number): void {
+    const W = img.width;
     const data = img.data;
     const p = this.pal;
     const col = this.col;
-    for (let py = 0; py < H; py++) {
+    for (let py = rowStart; py < rowEnd; py++) {
       const wy = oy + py + 0.5;
       for (let px = 0; px < W; px++) {
         const wx = ox + px + 0.5;
@@ -599,7 +665,6 @@ export class TerrainLayer {
         data[o + 3] = 255;
       }
     }
-    ctx.putImageData(img, 0, 0);
   }
 
   /** Scratch colour written by the per-pixel material helpers. */
@@ -1036,18 +1101,27 @@ export class TerrainLayer {
     const r0 = Math.max(0, Math.floor(y0 / CHUNK));
     const c1 = Math.min(this.cols - 1, Math.floor(x1 / CHUNK));
     const r1 = Math.min(this.rows - 1, Math.floor(y1 / CHUNK));
-    // A chunk costs 70-90 ms to paint, so a whole screenful painted at once
-    // froze the first frame for seconds. Paint within a small per-frame
-    // budget and show a quick tile-coloured placeholder until each is ready.
-    const t0 = performance.now();
+    // Unpainted chunks show a quick tile-coloured placeholder and jump the
+    // paint queue; a few milliseconds a frame (more at match start) fill
+    // them in a band at a time, so the camera never waits on a whole chunk.
+    this.wanted.length = 0;
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        if (!this.chunks[r * this.cols + c]) this.wanted.push(r * this.cols + c);
+      }
+    }
+    if (this.wanted.length > 0) {
+      const startup = performance.now() - this.bornAt < STARTUP_MS;
+      this.paintSlice(startup ? STARTUP_PAINT_BUDGET_MS : FRAME_PAINT_BUDGET_MS);
+    }
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         const index = r * this.cols + c;
-        if (!this.chunks[index] && performance.now() - t0 > FRAME_PAINT_BUDGET_MS) {
+        const canvas = this.chunks[index];
+        if (!canvas) {
           this.drawPlaceholder(ctx, c, r);
           continue;
         }
-        const canvas = this.ensure(index);
         const ox = c * CHUNK - GUTTER;
         const oy = r * CHUNK - GUTTER;
         // Clip the source to the view so the compositor skips hidden pixels.

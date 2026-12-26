@@ -5,7 +5,8 @@
 // Needs the dev server running (npx vite --port 5199 --strictPort). The JS
 // runs in the page after load; if it returns a promise the shot waits for it,
 // then waits `waitMs` more. Whatever the JS returns is printed as JSON, along
-// with any console errors. In dev builds `window.__ashfall` is the live Game.
+// with any console errors. Set PROFILE=<file.cpuprofile> to record a CPU
+// profile while the JS runs. In dev builds `window.__ashfall` is the live Game.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -53,10 +54,20 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: +width, height: +height, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url });
   await sleep(2000);
+  if (process.env.PROFILE) {
+    await send('Profiler.enable');
+    await send('Profiler.setSamplingInterval', { interval: 200 });
+    await send('Profiler.start');
+  }
   if (js) {
     const res = await send('Runtime.evaluate', { expression: `(async () => { ${js} })()`, awaitPromise: true, returnByValue: true, timeout: 600000 });
     if (res.result?.exceptionDetails) errors.push(res.result.exceptionDetails.exception?.description ?? 'eval error');
     else console.log(JSON.stringify(res.result?.result?.value ?? null));
+  }
+  if (process.env.PROFILE) {
+    const prof = await send('Profiler.stop');
+    writeFileSync(process.env.PROFILE, JSON.stringify(prof.result.profile));
+    console.log('profile', process.env.PROFILE);
   }
   await sleep(+waitMs);
   const shot = await send('Page.captureScreenshot', { format: 'png' });
