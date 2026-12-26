@@ -5,6 +5,7 @@ import { EKind } from '../sim/types';
 import type { PlayerId } from '../sim/types';
 import type { World } from '../sim/world';
 import type { Camera } from './camera';
+import { cachedTerrain } from './terrain';
 
 /**
  * The minimap draws static terrain once, then overlays entities and fog each
@@ -47,9 +48,14 @@ export class Minimap {
     const ctx = this.base.getContext('2d');
     if (!ctx) return;
     const g = this.world.grid;
+    // Share the battlefield's terrain palette when the renderer has built it.
+    const layer = cachedTerrain(g);
+    if (layer) {
+      layer.paintMini(ctx, this.size, this.scale);
+      return;
+    }
     ctx.fillStyle = '#0b0e14';
     ctx.fillRect(0, 0, this.size, this.size);
-
     const px = TILE * this.scale;
     for (let ty = 0; ty < g.h; ty++) {
       for (let tx = 0; tx < g.w; tx++) {

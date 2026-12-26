@@ -1,4 +1,4 @@
-import { poly } from './common';
+import { poly, smoke } from './common';
 import type { Ctx, StructureArgs } from './common';
 
 /*
@@ -552,16 +552,8 @@ function paintForge(ctx: Ctx, a: StructureArgs): void {
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  // Faint smoke puffs drifting up-right.
-  ctx.fillStyle = '#9aa0a8';
-  for (let i = 0; i < 3; i++) {
-    const t = (a.phase * 0.35 + i / 3) % 1;
-    ctx.globalAlpha = 0.22 * (1 - t);
-    ctx.beginPath();
-    ctx.arc(sx + t * s * 0.12, sy - t * s * 0.14, sr * (0.5 + t * 0.7), 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
+  // Smoke column rolling up and off with the wind.
+  smoke(ctx, sx, sy, sr * 0.55, a.phase, { n: 5, rise: s * 0.34, alpha: 0.42 });
 }
 
 /* ---------------------------------------------------------------- Arsenal */

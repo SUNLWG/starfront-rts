@@ -47,10 +47,14 @@ export function enqueueUnit(
   if (udef.isUpgrade) {
     if (udef.upgradeKind === 'weapon' && p.techWeapon >= 1) return { ok: false, reason: 'Already researched' };
     if (udef.upgradeKind === 'armor' && p.techArmor >= 1) return { ok: false, reason: 'Already researched' };
-    // Only one of each upgrade can queue at a time.
-    for (const q of building.queue) {
-      const qd = unitDef(q.defId);
-      if (qd.isUpgrade && qd.upgradeKind === udef.upgradeKind) return { ok: false, reason: 'Already queued' };
+    // Only one of each upgrade can queue at a time, across all of the
+    // player's buildings: two tech buildings must not stack it to tier II.
+    for (const b of w.entities) {
+      if (!b.alive || b.owner !== building.owner || b.kind !== EKind.Building) continue;
+      for (const q of b.queue) {
+        const qd = unitDef(q.defId);
+        if (qd.isUpgrade && qd.upgradeKind === udef.upgradeKind) return { ok: false, reason: 'Already queued' };
+      }
     }
   }
 

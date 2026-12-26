@@ -12,7 +12,16 @@ import type { World } from './world';
 /** The AI re-evaluates twice a second; it does not need per-tick reflexes. */
 export const AI_INTERVAL = 15;
 
-export type AiDifficulty = 'cadet' | 'veteran' | 'warlord';
+export type AiDifficulty = 'recruit' | 'cadet' | 'veteran' | 'warlord' | 'nightmare';
+
+/** Every difficulty, gentlest first: the order menus list them in. */
+export const AI_DIFFICULTIES: readonly AiDifficulty[] = ['recruit', 'cadet', 'veteran', 'warlord', 'nightmare'];
+
+/**
+ * Extra share of every mined load a Nightmare AI banks. It is the only level
+ * that bends the rules, and the menus say so.
+ */
+export const NIGHTMARE_MINING_BONUS = 0.25;
 
 type FactionInfo = (typeof FACTIONS)[keyof typeof FACTIONS];
 
@@ -59,31 +68,153 @@ interface DifficultyProfile {
   cohesive: boolean;
   /** How strongly it re-weights its army against what it has seen (0 = not at all). */
   adapt: number;
+  /**
+   * Army ceiling in supply: base plus per game minute, capped. Only the
+   * learning opponent sets one, so a new player never faces a flood.
+   */
+  armyCapBase: number;
+  armyCapPerMinute: number;
+  armyCapMax: number;
+  /** Shortest gap between two army units entering production, in seconds. */
+  trainGapSeconds: number;
+  /** Shortest gap between two new structures, in seconds. */
+  buildGapSeconds: number;
+  /** Breather after a push ends before the next may form, in seconds. */
+  waveCooldown: number;
+  /** Least time a push spends massing at the staging point, in seconds. */
+  musterSeconds: number;
+  /** Whether a wave is only the planned size (the rest stays home) rather than the whole army. */
+  waveLimited: boolean;
+  /** Minute after which waves are the whole army again, so long games end. */
+  waveLimitEndsMinute: number;
+  /**
+   * How long a sized wave fights before it heads home, in seconds: a raid,
+   * not a siege. Infinity stays until the job is done.
+   */
+  raidSeconds: number;
+  /** Whether it warns its human enemies when a wave masses and marches. */
+  announces: boolean;
+  /** Whether it sends a unit to look at the enemy base now and then. */
+  scouts: boolean;
+  /** Extra share of mined resources banked on delivery (Nightmare only). */
+  miningBonus: number;
 }
 
+const NO_CAP = { armyCapBase: Infinity, armyCapPerMinute: 0, armyCapMax: Infinity } as const;
+
+const WARLORD: DifficultyProfile = {
+  workerBase: 24,
+  workerPerBase: 10,
+  workerMax: 44,
+  maxProductionBuildings: 3,
+  turrets: 4,
+  firstPushSupply: [34, 46],
+  pushGrowth: 12,
+  firstPushMinute: [4.25, 6],
+  expandMinute: [2.75, 4],
+  expandChance: 1,
+  upgradeMinute: [3, 5],
+  upgradeArmy: 10,
+  guardBase: 6,
+  guardPerMinute: 3.5,
+  guardMax: 44,
+  gatherFraction: 0.8,
+  gatherSeconds: 25,
+  retreatLoss: [0.25, 0.4],
+  retreatRatio: 1.2,
+  cohesive: true,
+  adapt: 1,
+  ...NO_CAP,
+  trainGapSeconds: 0,
+  buildGapSeconds: 2,
+  waveCooldown: 35,
+  waveLimited: false,
+  waveLimitEndsMinute: 0,
+  raidSeconds: Infinity,
+  musterSeconds: 0,
+  announces: false,
+  scouts: true,
+  miningBonus: 0,
+};
+
 const PROFILES: Record<AiDifficulty, DifficultyProfile> = {
-  cadet: {
-    workerBase: 10,
+  /**
+   * A learning opponent: a small economy, one barracks, no research, an army
+   * that never outgrows a ceiling, and a first wave no earlier than minute
+   * seven, announced well before it marches.
+   */
+  recruit: {
+    workerBase: 7,
     workerPerBase: 4,
-    workerMax: 16,
+    workerMax: 11,
     maxProductionBuildings: 1,
     turrets: 1,
-    firstPushSupply: [12, 18],
-    pushGrowth: 6,
-    firstPushMinute: [2.5, 4.5],
-    expandMinute: [8, 12],
-    expandChance: 0.3,
-    upgradeMinute: [9, 13],
-    upgradeArmy: 20,
+    firstPushSupply: [8, 10],
+    pushGrowth: 3,
+    firstPushMinute: [7, 8],
+    expandMinute: [14, 18],
+    expandChance: 0,
+    upgradeMinute: [Infinity, Infinity],
+    upgradeArmy: Infinity,
     guardBase: 2,
-    guardPerMinute: 1.5,
-    guardMax: 14,
-    gatherFraction: 0.5,
-    gatherSeconds: 8,
+    guardPerMinute: 0.6,
+    guardMax: 8,
+    gatherFraction: 0.6,
+    gatherSeconds: 40,
     retreatLoss: [Infinity, Infinity],
     retreatRatio: Infinity,
-    cohesive: false,
+    cohesive: true,
     adapt: 0,
+    armyCapBase: 8,
+    armyCapPerMinute: 1.5,
+    armyCapMax: 70,
+    trainGapSeconds: 7,
+    buildGapSeconds: 9,
+    waveCooldown: 100,
+    waveLimited: true,
+    waveLimitEndsMinute: 15,
+    raidSeconds: 80,
+    musterSeconds: 30,
+    announces: true,
+    scouts: false,
+    miningBonus: 0,
+  },
+  /** Easy, but a whole game: an army, regular waves, a late expansion, research. */
+  cadet: {
+    workerBase: 11,
+    workerPerBase: 6,
+    workerMax: 20,
+    maxProductionBuildings: 1,
+    turrets: 2,
+    firstPushSupply: [14, 18],
+    pushGrowth: 6,
+    firstPushMinute: [4.5, 6],
+    expandMinute: [9, 12],
+    expandChance: 1,
+    upgradeMinute: [9, 12],
+    upgradeArmy: 14,
+    guardBase: 3,
+    guardPerMinute: 1.5,
+    guardMax: 16,
+    gatherFraction: 0.6,
+    gatherSeconds: 25,
+    retreatLoss: [0.5, 0.6],
+    retreatRatio: 1.6,
+    cohesive: true,
+    adapt: 0,
+    armyCapBase: 14,
+    armyCapPerMinute: 3.5,
+    armyCapMax: 90,
+    trainGapSeconds: 2,
+    buildGapSeconds: 3,
+    waveCooldown: 70,
+    waveLimited: true,
+    waveLimitEndsMinute: 14,
+    raidSeconds: Infinity,
+    musterSeconds: 20,
+    announces: true,
+    scouts: false,
+    miningBonus: 0,
   },
   veteran: {
     workerBase: 18,
@@ -107,30 +238,23 @@ const PROFILES: Record<AiDifficulty, DifficultyProfile> = {
     retreatRatio: 1.3,
     cohesive: true,
     adapt: 0.4,
+    ...NO_CAP,
+    trainGapSeconds: 0,
+    buildGapSeconds: 2,
+    waveCooldown: 45,
+    waveLimited: false,
+    waveLimitEndsMinute: 0,
+    raidSeconds: Infinity,
+    // No forced wait: its gather already gives the warning time, and campaign
+    // missions are tuned to its timing.
+    musterSeconds: 0,
+    announces: true,
+    scouts: true,
+    miningBonus: 0,
   },
-  warlord: {
-    workerBase: 24,
-    workerPerBase: 10,
-    workerMax: 44,
-    maxProductionBuildings: 3,
-    turrets: 4,
-    firstPushSupply: [34, 46],
-    pushGrowth: 12,
-    firstPushMinute: [4.25, 6],
-    expandMinute: [2.75, 4],
-    expandChance: 1,
-    upgradeMinute: [3, 5],
-    upgradeArmy: 10,
-    guardBase: 6,
-    guardPerMinute: 3.5,
-    guardMax: 44,
-    gatherFraction: 0.8,
-    gatherSeconds: 25,
-    retreatLoss: [0.25, 0.4],
-    retreatRatio: 1.2,
-    cohesive: true,
-    adapt: 1,
-  },
+  warlord: WARLORD,
+  /** The warlord's brain with a labelled economic edge, for experts. */
+  nightmare: { ...WARLORD, miningBonus: NIGHTMARE_MINING_BONUS },
 };
 
 /** Army roles the AI balances between. Air and healers are keyed by trait. */
@@ -197,6 +321,13 @@ function entityValue(e: Entity): number {
   return 0;
 }
 
+/** Eight-point bearing for a screen offset (y grows southward). */
+function compass(dx: number, dy: number): string {
+  const names = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+  const i = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
+  return names[i];
+}
+
 /**
  * A stable per-match number every client derives identically: the match
  * seed when the world carries one, otherwise a hash of the generated map,
@@ -257,6 +388,8 @@ export class AiController {
   private routeIdx = 0;
   private routeTick = 0;
   private wasInContact = false;
+  /** Whether the current push is a sized wave (true) or the whole army. */
+  private limitedWave = false;
 
   /** Where new units gather: just outside the main base, toward the enemy. */
   private rallyX = 0;
@@ -277,11 +410,22 @@ export class AiController {
   private scoutId = -1;
   private scoutReturning = false;
   private nextScoutTick = 0;
+  /** Last tick an army unit was queued, for the slower levels' pacing. */
+  private lastTrainTick = -1e9;
+  /** Mined totals at the last update, and the fractional bonus not yet paid. */
+  private minedSeen = { scrap: 0, lumen: 0 };
+  private bonusCarry = { scrap: 0, lumen: 0 };
 
   constructor(pid: PlayerId, difficulty: AiDifficulty) {
     this.pid = pid;
     this.difficulty = difficulty;
-    this.profile = PROFILES[difficulty];
+    // An unknown id (an old save, a newer peer) plays the normal game.
+    this.profile = PROFILES[difficulty] ?? PROFILES.veteran;
+  }
+
+  /** Warlord and Nightmare share the sharper doctrine pool. */
+  private get smart(): boolean {
+    return this.difficulty === 'warlord' || this.difficulty === 'nightmare';
   }
 
   /** Exposed for tests and tooling: the rolled preferences, once rolled. */
@@ -290,7 +434,8 @@ export class AiController {
   }
 
   private roll(w: World): Personality {
-    const diffIdx = this.difficulty === 'cadet' ? 1 : this.difficulty === 'veteran' ? 2 : 3;
+    // The original three keep their old salts so their rolls do not shift.
+    const diffIdx = { cadet: 1, veteran: 2, warlord: 3, recruit: 4, nightmare: 5 }[this.difficulty];
     const seed = (matchSeed(w) ^ Math.imul(this.pid, 0x9e3779b1) ^ Math.imul(diffIdx, 0x85ebca6b)) >>> 0;
     const rng = new Rng(seed);
     const p = this.profile;
@@ -298,7 +443,7 @@ export class AiController {
     const expands = rng.chance(p.expandChance);
     const expandMin = span(p.expandMinute);
     const persona: Personality = {
-      doctrine: rng.pick(this.difficulty === 'warlord' ? WARLORD_DOCTRINES : DOCTRINE_NAMES),
+      doctrine: rng.pick(this.smart ? WARLORD_DOCTRINES : DOCTRINE_NAMES),
       firstPushSupply: Math.round(span(p.firstPushSupply)),
       firstPushTick: Math.round(span(p.firstPushMinute) * MINUTE),
       expandTick: expands ? Math.round(expandMin * MINUTE) : Infinity,
@@ -308,8 +453,13 @@ export class AiController {
       weaponFirst: rng.chance(0.5),
       retreatLoss: span(p.retreatLoss),
       workerBonus: rng.int(-2, 2),
-      nerve: this.difficulty === 'cadet' ? 0 : this.difficulty === 'veteran' ? rng.range(0.9, 1.3) : rng.range(1.0, 1.35),
-      scoutTick: this.difficulty === 'cadet' ? Infinity : Math.round(rng.range(1.75, 2.75) * MINUTE),
+      nerve:
+        this.difficulty === 'recruit' || this.difficulty === 'cadet'
+          ? 0
+          : this.difficulty === 'veteran'
+            ? rng.range(0.9, 1.3)
+            : rng.range(1.0, 1.35),
+      scoutTick: p.scouts ? Math.round(rng.range(1.75, 2.75) * MINUTE) : Infinity,
     };
     this.nextPushSupply = persona.firstPushSupply;
     return persona;
@@ -318,7 +468,14 @@ export class AiController {
   update(w: World): void {
     const me = w.players[this.pid];
     if (me.defeated || w.winner !== 0) return;
-    if (!this.persona) this.persona = this.roll(w);
+    if (!this.persona) {
+      this.persona = this.roll(w);
+      this.minedSeen = { scrap: me.scrapMined, lumen: me.lumenMined };
+      if (this.profile.miningBonus > 0) {
+        this.tellHumans(w, () => `${me.name} plays on Nightmare: +${Math.round(this.profile.miningBonus * 100)}% mining income`);
+      }
+    }
+    this.applyMiningBonus(me);
 
     const info = FACTIONS[me.faction];
     const myUnits: Entity[] = [];
@@ -353,10 +510,57 @@ export class AiController {
     this.balanceGathering(w, myUnits, myBuildings);
     this.resumeSites(w, myUnits, myBuildings);
     this.manageConstruction(w, info, myBuildings, idleWorkers, armySupply);
+    this.sendIdleWorkersAfield(w, idleWorkers);
     this.manageArmyProduction(w, myBuildings, army, armySupply);
     this.manageAggression(w, me, army, armySupply, myBuildings);
     this.manageScout(w, army);
     this.defendHome(w, army, myBuildings);
+  }
+
+  /**
+   * Nightmare's edge: a share of everything its workers delivered since the
+   * last update, paid on top. Integer amounts only, the remainder carried, so
+   * every client banks exactly the same.
+   */
+  private applyMiningBonus(me: Player): void {
+    const k = this.profile.miningBonus;
+    const ds = me.scrapMined - this.minedSeen.scrap;
+    const dl = me.lumenMined - this.minedSeen.lumen;
+    this.minedSeen = { scrap: me.scrapMined, lumen: me.lumenMined };
+    if (k <= 0) return;
+    this.bonusCarry.scrap += Math.max(0, ds) * k;
+    this.bonusCarry.lumen += Math.max(0, dl) * k;
+    const gs = Math.floor(this.bonusCarry.scrap);
+    const gl = Math.floor(this.bonusCarry.lumen);
+    this.bonusCarry.scrap -= gs;
+    this.bonusCarry.lumen -= gl;
+    me.scrap += gs;
+    me.lumen += gl;
+  }
+
+  /**
+   * A notice for every human this AI is at war with. The text can depend on
+   * the recipient (a compass bearing from their own base, say).
+   */
+  private tellHumans(w: World, text: (p: Player) => string | null): void {
+    for (const pid of w.playerIds) {
+      const p = w.players[pid];
+      if (p.isAI || p.defeated || !w.isHostile(this.pid, pid)) continue;
+      const t = text(p);
+      if (t) w.notice(t, pid);
+    }
+  }
+
+  /**
+   * Army ceiling in supply right now (Infinity for most levels). It climbs
+   * three times as fast once the wave limit is over, so two gentle AIs left
+   * to themselves still settle the game.
+   */
+  private armyCap(w: World): number {
+    const p = this.profile;
+    const min = w.tick / MINUTE;
+    const late = Math.max(0, min - p.waveLimitEndsMinute);
+    return Math.min(p.armyCapMax, p.armyCapBase + p.armyCapPerMinute * (min + late * 2));
   }
 
   /** Minimum standing army, in supply, before anything else is saved for. */
@@ -433,6 +637,37 @@ export class AiController {
   // -- gathering -----------------------------------------------------------
 
   /**
+   * Workers left idle because every field near home is gone walk to the
+   * nearest field anywhere that the enemy does not hold. A long haul is slow,
+   * but it is income: without it an AI on a mined-out base can never afford
+   * the headquarters that would fix the problem, and the match stalls.
+   */
+  private sendIdleWorkersAfield(w: World, idle: Entity[]): void {
+    if (w.tick % (TICK_RATE * 2) !== 0) return;
+    const enemyHome = w.entities.filter(
+      (e) => e.alive && e.kind === EKind.Building && w.isHostile(this.pid, e.owner) && buildingDef(e.defId).isHQ,
+    );
+    for (const u of idle) {
+      if (!u.alive || u.order.kind !== 'idle' || u.cargo > 0) continue;
+      let best: Entity | null = null;
+      let bestD = Infinity;
+      for (const e of w.entities) {
+        if (!e.alive || e.kind !== EKind.Resource || e.amount <= 0) continue;
+        if (enemyHome.some((h) => dist(h.x, h.y, e.x, e.y) < TILE * 14)) continue;
+        // Scrap first: it is what an expansion costs.
+        const d = dist(e.x, e.y, u.x, u.y) * (e.resKind === 'scrap' ? 1 : 1.5);
+        if (d < bestD) { bestD = d; best = e; }
+      }
+      if (!best) continue;
+      u.order.kind = 'harvest';
+      u.order.targetId = best.id;
+      u.nodeId = best.id;
+      u.path = [];
+      u.pathIdx = 0;
+    }
+  }
+
+  /**
    * Keeps part of the workforce on lumen. New workers all go to the nearest
    * field, which is nearly always scrap, so without this the AI never banks
    * the lumen that tech, siege and aircraft need. The share grows once there
@@ -447,12 +682,16 @@ export class AiController {
     // Enough banked: send the lumen crew back to scrap, which everything
     // costs, rather than hoard a currency only tech needs.
     if (w.players[this.pid].lumen > (teched ? 350 : 200)) {
+      const depots = buildings.filter((b) => buildingDef(b.defId).isHQ && !b.underConstruction && b.mobility === 'anchored');
       for (const m of miners) {
         if (m.cargo > 0 || w.get(m.nodeId)?.resKind !== 'lumen') continue;
+        // Any scrap beside one of our bases will do, not only the miner's own:
+        // once home scrap is gone the lumen crew moves to the expansion.
         let scrap: Entity | null = null;
-        let bestD = TILE * 20;
+        let bestD = Infinity;
         for (const e of w.entities) {
           if (!e.alive || e.kind !== EKind.Resource || e.resKind !== 'scrap' || e.amount <= 0) continue;
+          if (!depots.some((b) => dist(b.x, b.y, e.x, e.y) < TILE * 12)) continue;
           const d = Math.hypot(e.x - m.x, e.y - m.y);
           if (d < bestD) { bestD = d; scrap = e; }
         }
@@ -521,8 +760,10 @@ export class AiController {
       if (hq.mobility !== 'anchored') continue;
 
       // Only consider moving once home is genuinely spent.
-      const nearby = this.resourcesWithin(w, hq.x, hq.y, TILE * 12);
-      if (nearby > 400) continue;
+      // Scrap is what runs out first and what everything costs; a base sitting
+      // on nothing but lumen is spent.
+      const nearby = this.resourcesWithin(w, hq.x, hq.y, TILE * 12, 'scrap');
+      if (nearby > 500) continue;
       if (!w.canAfford(this.pid, spec.costScrap, spec.costLumen)) continue;
 
       // And only if somewhere meaningfully better exists.
@@ -556,8 +797,10 @@ export class AiController {
     if (hqs.some((b) => b.underConstruction)) return false;
 
     let homeLeft = 0;
-    for (const b of hqs) homeLeft += this.resourcesWithin(w, b.x, b.y, TILE * 11);
-    if (homeLeft < 2600 * bases) return 'urgent';
+    // Counted in scrap: lumen alone cannot pay for an army, and an AI that
+    // judged by both starved on a full lumen bank.
+    for (const b of hqs) homeLeft += this.resourcesWithin(w, b.x, b.y, TILE * 11, 'scrap');
+    if (homeLeft < 2000 * bases) return 'urgent';
 
     const persona = this.persona!;
     const due = bases < 2 ? persona.expandTick : persona.thirdBaseTick;
@@ -632,10 +875,11 @@ export class AiController {
     return best;
   }
 
-  private resourcesWithin(w: World, x: number, y: number, radius: number): number {
+  private resourcesWithin(w: World, x: number, y: number, radius: number, kind?: 'scrap' | 'lumen'): number {
     let total = 0;
     for (const e of w.entities) {
       if (!e.alive || e.kind !== EKind.Resource || e.amount <= 0) continue;
+      if (kind && e.resKind !== kind) continue;
       if (dist(e.x, e.y, x, y) > radius) continue;
       total += e.amount;
     }
@@ -696,7 +940,7 @@ export class AiController {
     idleWorkers: Entity[],
     armySupply: number,
   ): void {
-    if (w.tick - this.lastPlaceTick < TICK_RATE * 2) return;
+    if (w.tick - this.lastPlaceTick < TICK_RATE * this.profile.buildGapSeconds) return;
 
     const me = w.players[this.pid];
     const persona = this.persona!;
@@ -732,7 +976,7 @@ export class AiController {
     } else if (me.lumen > 350 && built(info.techBuilding) < 2 && w.tick > MINUTE * 6) {
       // Lumen piling up means one tech building cannot spend it fast enough.
       want = info.techBuilding;
-    } else if (me.scrap > 500 && built(info.militaryBuilding) < maxMilitary + 2) {
+    } else if (me.scrap > 500 && built(info.militaryBuilding) < maxMilitary + 2 && this.difficulty !== 'recruit') {
       // Floating scrap: more production, not a bigger bank.
       want = info.militaryBuilding;
     } else if (built(info.defenceBuilding) < this.profile.turrets + Math.max(0, bases - 1) && me.scrap > 260) {
@@ -913,6 +1157,8 @@ export class AiController {
       return me.scrap - scrap >= hold.scrap && me.lumen - lumen >= hold.lumen;
     };
 
+    const cap = this.armyCap(w);
+    const trainGap = this.profile.trainGapSeconds * TICK_RATE;
     for (const b of producers) {
       const def = buildingDef(b.defId);
       const isTech = b.defId === info.techBuilding;
@@ -943,6 +1189,9 @@ export class AiController {
         }
       }
 
+      // The gentler levels pace their production and stop at a ceiling.
+      if (total >= cap || w.tick - this.lastTrainTick < trainGap) continue;
+
       let options = def.produces.filter((id) => {
         const u = unitDef(id);
         if (u.isUpgrade || u.worker) return false;
@@ -969,6 +1218,7 @@ export class AiController {
       }
       const u = unitDef(pick);
       if (spare(u.costScrap, u.costLumen) && enqueueUnit(w, b, pick).ok) {
+        this.lastTrainTick = w.tick;
         have[roleOf(u)] += u.supply;
         total += u.supply;
         if (u.heals) healers++;
@@ -1104,9 +1354,24 @@ export class AiController {
 
     if (this.state === 'home') {
       const maxed = me.supplyUsed >= 104;
+      // Finish a beaten enemy: once its whole army is a fraction of ours,
+      // waiting for the next wave size only gives it time to rebuild.
+      const foe = this.chooseTarget(w, me.startX, me.startY);
+      const foeForces = foe ? this.forcesOf(w, foe.id) : { supply: 0, value: 0 };
+      let armyValue = 0;
+      for (const u of army) armyValue += entityValue(u);
+      const finishing =
+        foe !== null && armySupply >= Math.max(6, foeForces.supply * 2 + 4) && armyValue >= foeForces.value * 1.5;
+      // Money in the bank does nothing; an idle army on top of it means attack.
+      const rich = me.scrap > 1200 && armySupply >= 20;
+      // A planned wave the economy cannot reach is no plan: after a long
+      // wait at home, go with most of it rather than sit out the match.
+      const restless =
+        w.tick - Math.max(this.stateTick, this.pushNotBefore) > MINUTE * 2.5 &&
+        armySupply >= Math.max(12, this.nextPushSupply * 0.6);
       const ready =
         w.tick >= this.pushNotBefore &&
-        ((w.tick >= persona.firstPushTick && armySupply >= this.nextPushSupply) ||
+        ((w.tick >= persona.firstPushTick && (armySupply >= this.nextPushSupply || finishing || rich || restless)) ||
           // A fresh look at the enemy shows it has run dry: go and finish it.
           (w.tick >= persona.firstPushTick && w.tick - this.lastLookTick < MINUTE &&
             armySupply >= 16 && armySupply >= this.enemySeen * 2.5) ||
@@ -1117,7 +1382,7 @@ export class AiController {
       }
       if (this.readySince < 0) this.readySince = w.tick;
       // Wait (a while) for a better moment than marching into a bigger army.
-      if (!maxed && armySupply < this.enemySeen * persona.nerve && w.tick < this.readySince + MINUTE * 2) return;
+      if (!maxed && !finishing && armySupply < this.enemySeen * persona.nerve && w.tick < this.readySince + MINUTE * 2) return;
       if (this.homeThreatValue > 150) return;
       this.readySince = -1;
       const target = this.chooseTarget(w, me.startX, me.startY);
@@ -1131,10 +1396,26 @@ export class AiController {
       const stage = this.pointAlong(w, from.x, from.y, aim.x, aim.y, TILE * 13);
       this.stageX = stage.x;
       this.stageY = stage.y;
-      this.group = new Set(army.filter((u) => u.id !== this.scoutId).map((u) => u.id));
+      // The gentle levels keep their waves to the planned size even against
+      // a defenceless player, so someone still learning gets time to recover.
+      this.limitedWave = p.waveLimited && !maxed && w.tick < p.waveLimitEndsMinute * MINUTE;
+      this.group = new Set();
+      let picked = 0;
+      for (const u of army) {
+        if (u.id === this.scoutId) continue;
+        if (this.limitedWave && picked >= this.nextPushSupply) break;
+        this.group.add(u.id);
+        picked += unitDef(u.defId).supply;
+      }
       this.groupPeak = this.groupValue(w);
       for (const u of army) if (this.group.has(u.id)) this.order(w, u, 'attackMove', this.stageX, this.stageY);
       this.setState(w, 'gather');
+      if (this.profile.announces) {
+        const size = picked <= 12 ? 'A small enemy squad is' : picked <= 30 ? 'Enemy forces are' : 'A large enemy army is';
+        this.tellHumans(w, (h) =>
+          h.id === target.id ? `${size} massing to the ${compass(stage.x - h.startX, stage.y - h.startY)}` : null,
+        );
+      }
       return;
     }
 
@@ -1144,7 +1425,7 @@ export class AiController {
     }
 
     // New arrivals join a push that has not left yet.
-    if (this.state === 'gather') {
+    if (this.state === 'gather' && !this.limitedWave) {
       for (const u of army) if (u.id !== this.scoutId) this.group.add(u.id);
     }
 
@@ -1192,10 +1473,19 @@ export class AiController {
         else this.steer(w, u, this.stageX, this.stageY);
       }
       const waited = w.tick - this.stateTick;
-      if (near >= groupSupply * p.gatherFraction || waited > p.gatherSeconds * TICK_RATE) {
+      if (
+        waited >= p.musterSeconds * TICK_RATE &&
+        (near >= groupSupply * p.gatherFraction || waited > p.gatherSeconds * TICK_RATE)
+      ) {
         this.planRoute(w, this.stageX, this.stageY);
         this.setState(w, 'advance');
-        w.notice(`${me.name} is on the move`, this.pid);
+        if (p.announces) {
+          this.tellHumans(w, (h) =>
+            h.id === this.targetPid
+              ? `Enemy attack wave incoming from the ${compass(this.stageX - h.startX, this.stageY - h.startY)}!`
+              : null,
+          );
+        }
       }
       return;
     }
@@ -1221,10 +1511,20 @@ export class AiController {
 
     // Retreat when the fight has turned and the push has bled.
     const lost = this.groupPeak > 0 ? 1 - value / this.groupPeak : 0;
+    // Against an enemy with next to nothing left, losses are worth it: press on.
+    const overwhelming = value > this.forcesOf(w, target.id).value * 2.5;
     if (
+      !overwhelming &&
       (lost >= persona.retreatLoss && fight.enemy > fight.mine * p.retreatRatio) ||
       (Number.isFinite(p.retreatRatio) && lost >= 0.12 && fight.enemy > fight.mine * 1.7)
     ) {
+      this.setState(w, 'retreat');
+      for (const u of members) this.order(w, u, 'move', this.rallyX, this.rallyY);
+      return;
+    }
+    // A learning opponent's wave is a raid: after a while it goes home,
+    // so one wave never flattens a new player's whole base.
+    if (this.limitedWave && w.tick - this.stateTick > p.raidSeconds * TICK_RATE) {
       this.setState(w, 'retreat');
       for (const u of members) this.order(w, u, 'move', this.rallyX, this.rallyY);
       return;
@@ -1257,7 +1557,7 @@ export class AiController {
     }
 
     // Reinforcements waiting at home join as a batch, not one at a time.
-    if (!this.homeThreat) {
+    if (!this.homeThreat && !this.limitedWave) {
       let homeSupply = 0;
       const home: Entity[] = [];
       for (const u of army) {
@@ -1313,7 +1613,7 @@ export class AiController {
   }
 
   /** Ends the current push; the next waits a while and needs `growth` more supply. */
-  private endPush(w: World, growth: number, cooldownSeconds = 35): void {
+  private endPush(w: World, growth: number, cooldownSeconds = this.profile.waveCooldown): void {
     this.setState(w, 'home');
     this.group.clear();
     this.wasInContact = false;
@@ -1321,6 +1621,21 @@ export class AiController {
     this.nextPushSupply += growth;
     this.nextPushSupply = Math.min(this.nextPushSupply, 70);
     this.pushNotBefore = w.tick + cooldownSeconds * TICK_RATE;
+  }
+
+  /** A player's whole fighting strength: army supply, and value with turrets. */
+  private forcesOf(w: World, pid: PlayerId): { supply: number; value: number } {
+    let supply = 0;
+    let value = 0;
+    for (const e of w.entities) {
+      if (!e.alive || e.owner !== pid) continue;
+      if (e.kind === EKind.Unit) {
+        const u = unitDef(e.defId);
+        if (!u.worker) supply += u.supply;
+      }
+      value += entityValue(e);
+    }
+    return { supply, value };
   }
 
   private groupValue(w: World): number {
@@ -1395,10 +1710,11 @@ export class AiController {
       }
     }
     if (!best) {
-      // No structures: hunt the survivors.
+      // No structures: hunt the survivors, workers first (a player with
+      // neither buildings nor workers is out, whatever army it has left).
       for (const e of w.entities) {
         if (!e.alive || e.owner !== pid || e.kind !== EKind.Unit) continue;
-        const d = dist(e.x, e.y, fromX, fromY);
+        const d = dist(e.x, e.y, fromX, fromY) + (unitDef(e.defId).worker ? 0 : TILE * 1000);
         if (d < bestD) {
           bestD = d;
           best = e;

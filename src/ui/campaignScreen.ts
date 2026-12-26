@@ -63,6 +63,8 @@ export class CampaignScreen {
     }
 
     this.renderTabs(done);
+    // The list and briefing take on the chosen faction's colour.
+    this.list.parentElement?.style.setProperty('--mf', FACTIONS[this.faction].primary);
 
     this.list.innerHTML = '';
     missions.forEach((m, i) => {
@@ -86,7 +88,13 @@ export class CampaignScreen {
           <b>${escapeHtml(m.name)}</b>
           <small>${escapeHtml(m.tagline)}</small>
         </span>
-        <span class="m-state">${complete ? '✓' : unlocked ? '' : '🔒'}</span>
+        <span class="m-state">${
+          complete
+            ? '<i class="m-done" role="img" aria-label="Complete"></i>'
+            : unlocked
+              ? ''
+              : '<i class="m-lock" role="img" aria-label="Locked"></i>'
+        }</span>
       `;
       btn.addEventListener('click', () => {
         this.selected = i;

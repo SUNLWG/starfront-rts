@@ -165,7 +165,7 @@ class Game {
     this.miniCtx = mc;
 
     this.cam = new Camera(this.world.grid.worldW, this.world.grid.worldH);
-    this.renderer = new Renderer(this.world, seed);
+    this.renderer = new Renderer(this.world, seed, config.mapType);
     this.minimap = new Minimap(this.world, this.miniCanvas.width);
 
     this.hud = new Hud(this.world, PID, {
@@ -866,12 +866,29 @@ class Game {
   private checkMission(): void {
     const mission = this.mission;
     if (!mission || this.missionOutcome !== 'playing') return;
+
+    // The match ended on its own (one team left standing). Wiping out every
+    // enemy wins the mission even if the objective counter was not finished.
+    const myTeam = this.world.players[PID].team;
+    if (this.world.winner !== 0) {
+      if (this.world.winnerTeam === myTeam && !this.world.players[PID].defeated) {
+        this.missionOutcome = 'won';
+        markCompleted(mission.id);
+      } else {
+        this.missionOutcome = 'lost';
+      }
+      return;
+    }
     if (this.world.tick % 15 !== 0) return;
 
     if (this.world.players[PID].defeated) {
       this.missionOutcome = 'lost';
-      this.world.winner = this.world.playerIds.find((p) => p !== PID) ?? PID;
-      this.world.winnerTeam = this.world.players[this.world.winner].team;
+      // Hand the win to an enemy, never to an ally: the banner reads victory
+      // or defeat from the winning team.
+      const foe = this.world.playerIds.find((p) => this.world.players[p].team !== myTeam && !this.world.players[p].defeated)
+        ?? this.world.playerIds.find((p) => this.world.players[p].team !== myTeam);
+      this.world.winner = foe ?? PID;
+      this.world.winnerTeam = foe !== undefined ? this.world.players[foe].team : -1;
       return;
     }
 
@@ -1103,9 +1120,11 @@ function boot(): void {
     fortress: 'Walled bases with one entrance each.',
   };
   const difficultyNotes: Record<AiDifficulty, string> = {
-    cadet: 'Slow expansion and small patrols.',
-    veteran: 'Steady growth and regular attacks.',
-    warlord: 'Rapid research and relentless waves.',
+    recruit: 'For learning: a small, slow army. First attack around minute 7, always announced.',
+    cadet: 'Easy: builds an army and attacks in announced waves with breaks between.',
+    veteran: 'Normal: expands, researches and attacks regularly. Waves are announced.',
+    warlord: 'Hard: fast expansion, counters your army, attacks without warning.',
+    nightmare: 'Expert: Warlord tactics plus a +25% mining bonus.',
   };
   const updateNotes = (): void => {
     document.getElementById('map-note')!.textContent = mapNotes[mapSel.value as MapType];
@@ -1143,7 +1162,7 @@ function boot(): void {
   // start a game. A one-on-one against the gentlest opponent on the most
   // open map is the easiest thing to learn the controls on.
   document.getElementById('quick')?.addEventListener('click', () => {
-    startGame(FACTION_IDS[0], 'cadet', 'ashfall', 2, 'ffa');
+    startGame(FACTION_IDS[0], 'recruit', 'ashfall', 2, 'ffa');
   });
 
   // --- screen navigation ---------------------------------------------------

@@ -258,6 +258,36 @@ function dot(ctx: Ctx, x: number, y: number, r: number, color: string): void {
 
 // ---------------------------------------------------------------------------
 
+/** Four-point twinkle. */
+function sparkle(ctx: Ctx, x: number, y: number, r: number, color: string, alpha: number): void {
+  if (alpha <= 0.02) return;
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.lineTo(x + r * 0.22, y - r * 0.22);
+  ctx.lineTo(x + r, y);
+  ctx.lineTo(x + r * 0.22, y + r * 0.22);
+  ctx.lineTo(x, y + r);
+  ctx.lineTo(x - r * 0.22, y + r * 0.22);
+  ctx.lineTo(x - r, y);
+  ctx.lineTo(x - r * 0.22, y - r * 0.22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+/** Motes of lumen drifting up off a crystal and winking out. */
+function rising(ctx: Ctx, r: number, phase: number, color: string, n: number): void {
+  for (let i = 0; i < n; i++) {
+    const k = (phase * 0.4 + i / n) % 1;
+    const cyc = Math.floor(phase * 0.4 + i / n);
+    const x = Math.sin(i * 7.3 + cyc * 2.9) * r * 0.5;
+    const y = Math.cos(i * 3.1 + cyc * 1.7) * r * 0.3 - k * r * 0.7;
+    sparkle(ctx, x, y, r * 0.07 * (1 - k * 0.5), color, Math.sin(k * Math.PI) * 0.9);
+  }
+}
+
 function seedcore(ctx: Ctx, a: StructureArgs, s: number, lw: number, t: Tones): void {
   const { pal, phase } = a;
   const r = s / 2;
@@ -297,6 +327,20 @@ function seedcore(ctx: Ctx, a: StructureArgs, s: number, lw: number, t: Tones): 
   ctx.globalAlpha = 0.45 + 0.4 * pulse;
   dot(ctx, -r * 0.03, -r * 0.03, r * 0.08, pal.edge);
   ctx.restore();
+  // Three seed shards orbit the core on a tilted ring.
+  ctx.save();
+  for (let i = 0; i < 3; i++) {
+    const ang = phase * 0.7 + (i * Math.PI * 2) / 3;
+    const ox = Math.cos(ang) * r * 0.62;
+    const oy = Math.sin(ang) * r * 0.42 - r * 0.04;
+    const front = Math.sin(ang) > 0;
+    ctx.globalAlpha = front ? 1 : 0.7;
+    glow(ctx, ox, oy, r * 0.1, pal.glow, 0.35);
+    gem(ctx, ox, oy, r * 0.07, r * 0.1, 4, ang, t, pal, lw * 0.7, 0.2);
+  }
+  ctx.restore();
+  rising(ctx, r, phase, pal.edge, 4);
+  sparkle(ctx, -r * 0.18, -r * 0.3, r * 0.12, '#ffffff', Math.max(0, Math.sin(phase * 1.3)) ** 6);
 }
 
 function strata(ctx: Ctx, a: StructureArgs, s: number, lw: number, t: Tones): void {
@@ -319,6 +363,8 @@ function strata(ctx: Ctx, a: StructureArgs, s: number, lw: number, t: Tones): vo
   shard(ctx, -r * 0.1, r * 0.15, -2.15, r * 0.82, r * 0.44, t, pal, lw);
   shard(ctx, r * 0.05, r * 0.12, -0.75, r * 0.7, r * 0.4, t, pal, lw);
   shard(ctx, 0, r * 0.2, 1.6, r * 0.56, r * 0.36, t, pal, lw);
+  rising(ctx, r, a.phase + 1.3, pal.edge, 3);
+  sparkle(ctx, -r * 0.35, -r * 0.42, r * 0.16, '#ffffff', Math.max(0, Math.sin(a.phase * 1.1 + 2)) ** 6);
 }
 
 function crucible(ctx: Ctx, a: StructureArgs, s: number, lw: number, t: Tones): void {

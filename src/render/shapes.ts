@@ -1,7 +1,46 @@
 import { paintConcordUnit } from './units/concord';
 import { paintTessellateUnit } from './units/tessellate';
 import { paintWayfarerUnit } from './units/wayfarer';
+import { beginUnit } from './units/kit';
+import type { UnitAnim } from './units/kit';
+import { unitDef } from '../sim/defs';
 import type { FactionStyle, ShapeId } from '../sim/defs';
+import type { Entity } from '../sim/types';
+
+export type { UnitAnim } from './units/kit';
+
+/**
+ * On the battlefield (when animation cues are passed) units are drawn a
+ * little larger than their collision footprint so the silhouettes read at
+ * default zoom; the hit circle is unchanged. Static callers such as HUD
+ * portraits pass no cues and keep the 1:1 framing they were laid out for.
+ */
+const UNIT_ART_SCALE = 1.25;
+
+/** Frames of barrel kick after a shot (30 Hz ticks). */
+const RECOIL_TICKS = 7;
+
+const animScratch: UnitAnim = { t: 0, moving: false, recoil: 0, seed: 0 };
+
+/**
+ * Animation cues for one unit, read from sim state without touching it.
+ * Returns a shared scratch object: use it before the next call.
+ */
+export function unitAnim(e: Entity): UnitAnim {
+  const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+  animScratch.t = now;
+  animScratch.moving = e.x !== e.px || e.y !== e.py;
+  let recoil = 0;
+  if (e.attackCd > 0) {
+    const cd = unitDef(e.defId).cooldown;
+    recoil = (e.attackCd - (cd - RECOIL_TICKS)) / RECOIL_TICKS;
+    if (recoil < 0) recoil = 0;
+  }
+  animScratch.recoil = recoil;
+  animScratch.busy = e.attackCd > 0;
+  animScratch.seed = e.id;
+  return animScratch;
+}
 import type { PlayerPalette } from '../sim/colors';
 
 type Ctx = CanvasRenderingContext2D;
@@ -34,8 +73,11 @@ export function drawUnitShape(
   shape: ShapeId,
   size: number,
   pal: PlayerPalette,
+  anim?: UnitAnim,
 ): void {
   ctx.save();
+  if (anim) ctx.scale(UNIT_ART_SCALE, UNIT_ART_SCALE);
+  beginUnit(ctx, anim);
   const painted =
     paintConcordUnit(ctx, shape, size, pal) ||
     paintTessellateUnit(ctx, shape, size, pal) ||

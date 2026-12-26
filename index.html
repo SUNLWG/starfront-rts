@@ -13,6 +13,12 @@
     <div id="menu">
       <div class="shell">
         <header class="cover">
+          <div class="cover-art" aria-hidden="true">
+            <i class="sky"></i><i class="sun"></i>
+            <i class="ridge far"></i><i class="ridge mid"></i>
+            <i class="rig"><b class="boom"></b><b class="cable"></b></i>
+            <i class="ridge near"></i><i class="ash"></i>
+          </div>
           <h1>Ashfall</h1>
           <p>Mine the quarry. Build your base.<br>Destroy the enemy headquarters.</p>
         </header>
@@ -21,7 +27,7 @@
         <nav id="screen-home" class="screen">
           <button class="big" data-go="campaign">
             <b>Campaign</b>
-            <small>Six missions across the three factions</small>
+            <small>Five missions for each of the three factions</small>
           </button>
           <button class="big" data-go="skirmish">
             <b>Skirmish</b>
@@ -50,7 +56,7 @@
             <div id="briefing" class="briefing"></div>
           </div>
           <div class="screen-foot">
-            <button class="back" data-go="home">← Back</button>
+            <button class="back" data-go="home">Back</button>
             <button id="campaign-reset" class="ghost">Reset progress</button>
           </div>
         </section>
@@ -79,9 +85,11 @@
               </label>
               <label>AI opponent
                 <select id="difficulty" aria-describedby="difficulty-note">
-                  <option value="cadet">Cadet</option>
-                  <option value="veteran" selected>Veteran</option>
-                  <option value="warlord">Warlord</option>
+                  <option value="recruit">Recruit (learning)</option>
+                  <option value="cadet">Cadet (easy)</option>
+                  <option value="veteran" selected>Veteran (normal)</option>
+                  <option value="warlord">Warlord (hard)</option>
+                  <option value="nightmare">Nightmare (expert, +25% mining)</option>
                 </select>
                 <small id="difficulty-note"></small>
               </label>
@@ -103,7 +111,7 @@
             </div>
             <button id="start">Begin match <span aria-hidden="true">→</span></button>
           </details>
-          <div class="screen-foot"><button class="back" data-go="home">← Back</button></div>
+          <div class="screen-foot"><button class="back" data-go="home">Back</button></div>
         </section>
 
       <!-- Multiplayer connect panel -->
@@ -237,9 +245,14 @@
         </div>
       </div>
       <div id="bottombar">
-        <canvas id="minimap" width="340" height="340"></canvas>
-        <div id="selinfo"></div>
-        <div id="cmdcard"></div>
+        <div class="console-mini">
+          <canvas id="minimap" width="340" height="340"></canvas>
+        </div>
+        <div class="console-sel"><div id="selinfo"></div></div>
+        <div class="console-cmd">
+          <div id="cmdcard"></div>
+          <div id="cmdtip" class="hidden" role="tooltip"></div>
+        </div>
       </div>
     </div>
 

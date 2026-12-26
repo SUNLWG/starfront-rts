@@ -1,5 +1,5 @@
 import type { Ctx, StructureArgs } from './common';
-import { poly } from './common';
+import { poly, smoke } from './common';
 
 /*
  * The Wayfarers: nomads whose bases are pitched, not poured. Weathered canvas
@@ -422,17 +422,8 @@ function paintBivouac(ctx: Ctx, a: StructureArgs): void {
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  // Wisp of smoke drifting down-right.
-  ctx.save();
-  for (let i = 0; i < 2; i++) {
-    const t = (a.phase * 0.5 + i * 0.5) % 1;
-    ctx.globalAlpha = 0.28 * (1 - t);
-    ctx.fillStyle = '#d8d2c4';
-    ctx.beginPath();
-    ctx.arc(r * 0.1 + t * r * 0.45, -r * 0.05 - t * r * 0.35, r * (0.1 + t * 0.12), 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
+  // Hearth smoke curling out of the smoke hole.
+  smoke(ctx, 0, 0, r * 0.08, a.phase, { n: 4, rise: r * 0.9, alpha: 0.36 });
 
   // Timber door at the front (bottom).
   ctx.fillStyle = TIMBER_DK;
@@ -504,6 +495,15 @@ function paintWorkshop(ctx: Ctx, a: StructureArgs): void {
   ctx.beginPath();
   ctx.arc(s * 0.14, B + s * 0.25, s * 0.06, 0, Math.PI * 2);
   ctx.stroke();
+  // Sparks spit from the forge, then smoke drifts off it.
+  for (let i = 0; i < 3; i++) {
+    const t = (a.phase * 1.3 + i / 3) % 1;
+    ctx.globalAlpha = 1 - t;
+    ctx.fillStyle = '#ffd27a';
+    ctx.fillRect(s * 0.14 + Math.sin(i * 2.4 + Math.floor(a.phase * 1.3 + i / 3)) * s * 0.06 * t, B + s * 0.25 - t * s * 0.1, 1.4, 1.4);
+  }
+  ctx.globalAlpha = 1;
+  smoke(ctx, s * 0.14, B + s * 0.22, s * 0.03, a.phase, { n: 4, rise: s * 0.3, alpha: 0.3 });
 
   // Crates stacked at the bottom-left corner.
   crate(ctx, -s * 0.36, B + s * 0.12, s * 0.13);
