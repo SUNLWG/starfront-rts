@@ -433,6 +433,33 @@
 .b-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 14px; font: 600 11px var(--hud-num); color: #a3afba; text-transform: uppercase; letter-spacing: .08em; }
 .b-meta span { padding: 3px 8px; background: rgba(255, 255, 255, 0.04); border: 1px solid #3a434c; }
 
+.listen {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 5px 12px 5px 10px;
+  cursor: pointer;
+  color: var(--mf);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid color-mix(in srgb, var(--mf) 45%, #3a434c);
+  border-radius: 0;
+  font: 700 11px var(--hud-num);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.listen::before {
+  content: '';
+  width: 0;
+  height: 0;
+  border-left: 7px solid currentColor;
+  border-top: 4.5px solid transparent;
+  border-bottom: 4.5px solid transparent;
+}
+.listen[aria-pressed="true"]::before { width: 7px; height: 7px; border: 0; background: currentColor; }
+.listen:hover { background: color-mix(in srgb, var(--mf) 12%, transparent); }
+.listen:focus-visible { outline: 2px solid var(--mf); outline-offset: 2px; }
+
 .launch {
   width: 100%;
   padding: 12px 18px;

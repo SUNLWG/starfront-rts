@@ -240,6 +240,50 @@ export class AudioEngine {
   }
 
   // -------------------------------------------------------------------------
+  // Radio
+  // -------------------------------------------------------------------------
+
+  /** Squelch click and a breath of static, as a radio channel opens. */
+  radioClick(): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || this.muted || !this.noise) return;
+    const t = ctx.currentTime + 0.01;
+    // The click: a very short, bright tone dropping in pitch.
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.setValueAtTime(2200, t);
+    o.frequency.exponentialRampToValueAtTime(900, t + 0.03);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.05, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+    o.connect(og).connect(master);
+    o.start(t);
+    o.stop(t + 0.05);
+    // Static, band-limited like a narrow radio channel, fading under the voice.
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1700;
+    bp.Q.value = 0.9;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.06, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+    src.connect(bp).connect(g).connect(master);
+    src.start(t, 0.2, 0.35);
+  }
+
+  /** Lowers the music under dialogue, and brings it back after. */
+  duckMusic(on: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicGain || this.muted) return;
+    this.musicGain.gain.cancelScheduledValues(ctx.currentTime);
+    this.musicGain.gain.setTargetAtTime(on ? MUSIC_LEVEL * 0.35 : MUSIC_LEVEL, ctx.currentTime, on ? 0.15 : 0.6);
+  }
+
+  // -------------------------------------------------------------------------
   // Faction music (see music.ts)
   // -------------------------------------------------------------------------
 

@@ -5,6 +5,7 @@ import {
   missionToConfig,
   resetCampaign,
 } from '../sim/campaign';
+import { voices } from '../audio/voice';
 import type { Mission } from '../sim/campaign';
 import { FACTIONS, FACTION_IDS } from '../sim/defs';
 import type { MatchConfig } from '../sim/match';
@@ -148,9 +149,12 @@ export class CampaignScreen {
       ...(m.allies?.length ? [`Allies · ${m.allies.length}`] : []),
     ];
 
+    // A briefing being read aloud belongs to the mission it came from.
+    voices.stop();
     this.briefing.innerHTML = `
       <div class="b-faction ${m.faction}">${escapeHtml(faction.name)}</div>
       <h3>${escapeHtml(m.name)}</h3>
+      ${voices.supported ? '<button id="listen" class="listen" aria-pressed="false">Listen to briefing</button>' : ''}
       ${m.briefing.map((p) => `<p>${escapeHtml(p)}</p>`).join('')}
       <div class="b-objective">
         <b>Objective</b>
@@ -169,8 +173,28 @@ export class CampaignScreen {
       </button>
     `;
 
+    const listen = this.briefing.querySelector<HTMLButtonElement>('#listen');
+    if (listen) {
+      const set = (on: boolean) => {
+        listen.textContent = on ? 'Stop' : 'Listen to briefing';
+        listen.setAttribute('aria-pressed', String(on));
+      };
+      listen.addEventListener('click', () => {
+        if (voices.busy) {
+          voices.stop();
+          set(false);
+          return;
+        }
+        voices.setEnabled(true);
+        voices.onTalkEnd = () => set(false);
+        voices.read('Narrator', m.briefing);
+        set(true);
+      });
+    }
+
     this.briefing.querySelector('#launch')?.addEventListener('click', () => {
       if (!unlocked) return;
+      voices.stop();
       this.hooks.onLaunch(missionToConfig(m));
     });
   }

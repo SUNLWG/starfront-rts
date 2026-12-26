@@ -42,6 +42,7 @@ import { Renderer } from './render/renderer';
 import type { ViewState } from './render/renderer';
 import { Hud } from './ui/hud';
 import { AudioEngine } from './audio/sound';
+import { voices } from './audio/voice';
 
 const TICK_MS = 1000 / TICK_RATE;
 /**
@@ -202,6 +203,12 @@ class Game {
     this.lastFrame = performance.now();
     // Queue up the faction ambient music — it will start on the first user gesture.
     this.audio.startMusic(this.world.players[PID].faction);
+    // Campaign dialogue comes over the radio, with the music dipping under it.
+    voices.stop();
+    voices.setEnabled(true);
+    voices.onLineIntro = () => this.audio.radioClick();
+    voices.onTalkStart = () => this.audio.duckMusic(true);
+    voices.onTalkEnd = () => this.audio.duckMusic(false);
     requestAnimationFrame(this.frame);
   }
 
@@ -279,6 +286,7 @@ class Game {
     if (btnSound) {
       this.on(btnSound, 'click', () => {
         const muted = this.audio.toggleMute();
+        voices.setEnabled(!muted);
         btnSound.textContent = muted ? '\u{1F507}' : '\u{1F50A}';
         btnSound.setAttribute('aria-pressed', String(muted));
       });
@@ -314,6 +322,8 @@ class Game {
   /** Tears down listeners and halts the loop so a new match can replace it. */
   destroy(): void {
     this.running = false;
+    voices.onLineIntro = voices.onTalkStart = voices.onTalkEnd = null;
+    voices.stop();
     this.audio.stopMusic();
     for (const off of this.cleanups) off();
     this.cleanups.length = 0;
@@ -944,7 +954,9 @@ class Game {
     // whole gap rather than only at this exact tick.
     for (const t of transmissionsDue(mission, this.lastRadioTick, this.world.tick)) {
       this.hud.showTransmission(t.from, t.text);
-      this.audio.play('alert');
+      // The speaker is heard over the radio; without speech, a chime.
+      if (voices.supported && !this.audio.isMuted) voices.say(t.from, t.text);
+      else this.audio.play('alert');
     }
     this.lastRadioTick = this.world.tick;
 
@@ -1250,6 +1262,7 @@ function boot(): void {
   // --- screen navigation ---------------------------------------------------
   const screens = ['home', 'campaign', 'skirmish'];
   const show = (name: string): void => {
+    voices.stop();
     for (const s of screens) {
       document.getElementById(`screen-${s}`)?.classList.toggle('hidden', s !== name);
     }
