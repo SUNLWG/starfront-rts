@@ -13,12 +13,22 @@ import type { MapType } from '../sim/mapgen';
 import type { AiDifficulty } from '../sim/ai';
 import type { PeerConnection } from '../net/peer';
 import { RoomError, RoomLink, inviteLink, makeRoomCode } from '../net/room';
+import { GAME_VERSION } from '../version';
 
-/** The handshake as it travels through the room relay. */
-type RoomData = { k: 'offer'; code: string } | { k: 'answer'; code: string } | { k: 'full' };
+/**
+ * The handshake as it travels through the room relay. `v` is the sender's
+ * game version: different versions would simulate differently, so they are
+ * turned away before they connect.
+ */
+type RoomData =
+  | { k: 'offer'; code: string; v?: string }
+  | { k: 'answer'; code: string; v?: string }
+  | { k: 'full' }
+  | { k: 'version'; v: string };
 
 function isRoomData(d: unknown): d is RoomData {
   const k = (d as RoomData | null)?.k;
+  if (k === 'version') return typeof (d as { v?: unknown }).v === 'string';
   return k === 'full' || ((k === 'offer' || k === 'answer') && typeof (d as { code?: unknown }).code === 'string');
 }
 
@@ -187,7 +197,7 @@ export class HostLobby {
     peer.onDisconnected = () => this.vacate(seat.id);
     try {
       const code = await peer.createOffer();
-      this.room?.send({ k: 'offer', code }, id);
+      this.room?.send({ k: 'offer', code, v: GAME_VERSION }, id);
     } catch (err) {
       this.forget(id);
       this.say(String(err), true);
@@ -195,9 +205,16 @@ export class HostLobby {
   }
 
   private async fromRoom(data: unknown, from?: string): Promise<void> {
-    if (!from || !isRoomData(data) || data.k !== 'answer') return;
+    if (!from || !isRoomData(data)) return;
     const a = this.arriving.get(from);
     if (!a) return;
+    // A guest on another version refused our offer and said which it has.
+    if (data.k === 'version') {
+      this.forget(from);
+      this.say(`A player tried to join with version ${data.v} (you have ${GAME_VERSION}). You both need to refresh the page.`, true);
+      return;
+    }
+    if (data.k !== 'answer') return;
     try {
       await a.peer.acceptAnswer(data.code);
     } catch {
@@ -519,6 +536,15 @@ export class GuestLobby {
         return;
       }
       if (data.k !== 'offer') return;
+      if (data.v !== GAME_VERSION) {
+        room.send({ k: 'version', v: GAME_VERSION });
+        this.say(
+          `The host has ${data.v ? 'version ' + data.v : 'an older version'} and you have ${GAME_VERSION}. Both of you: refresh the page (or close and reopen it), then try again.`,
+          true,
+        );
+        room.close();
+        return;
+      }
       const { PeerConnection } = await import('../net/peer');
       const peer = new PeerConnection('guest');
       this.peer = peer;
@@ -527,7 +553,7 @@ export class GuestLobby {
       peer.onDisconnected = () => this.say('Lost the connection to the host.', true);
       try {
         const answer = await peer.acceptOffer(data.code);
-        room.send({ k: 'answer', code: answer });
+        room.send({ k: 'answer', code: answer, v: GAME_VERSION });
       } catch (err) {
         this.say(String(err), true);
       }

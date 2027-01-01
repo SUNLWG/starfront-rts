@@ -34,6 +34,7 @@ import type { MatchTransport } from './net/transport';
 import { CampaignScreen } from './ui/campaignScreen';
 import { GuestLobby, HostLobby } from './ui/lobby';
 import { codeFromAddress, normalizeRoomCode } from './net/room';
+import { GAME_VERSION } from './version';
 import type { LobbyHooks } from './ui/lobby';
 import { stepWorld } from './sim/step';
 import type { World } from './sim/world';
@@ -1515,6 +1516,8 @@ function startGame(
 }
 
 function boot(): void {
+  const ver = document.getElementById('game-version');
+  if (ver) ver.textContent = `v${GAME_VERSION}`;
   const startBtn = document.getElementById('start') as HTMLButtonElement | null;
   const factions = document.getElementById('faction');
   const diffSel = document.getElementById('difficulty') as HTMLSelectElement | null;

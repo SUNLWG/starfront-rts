@@ -763,3 +763,11 @@
   box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
 }
 .mp-room-btns button:hover { filter: brightness(1.15); }
+
+.game-version {
+  margin: 10px 0 0;
+  text-align: center;
+  font: 600 11px var(--hud-num);
+  letter-spacing: .14em;
+  color: rgba(200, 192, 176, 0.45);
+}
