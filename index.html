@@ -127,9 +127,8 @@
         <div class="mp-card">
           <h2>Multiplayer</h2>
           <p class="mp-desc">
-            Connect browsers directly — no server needed.<br>
-            Invite each human player with a code: chat, email, anything.<br>
-            Leave the rest as AI, or closed.
+            Host a game and share its room code — friends type it in, or open your link.<br>
+            Empty seats can stay AI.
           </p>
           <div id="mp-host-flow">
             <button id="mp-host-btn" class="mp-action">Host a game</button>
@@ -138,8 +137,17 @@
 
           <!-- Host lobby: up to eight slots, each human one invited by code -->
           <div id="mp-host-steps" class="hidden">
+            <div class="mp-room">
+              <span class="mp-room-label">Room code</span>
+              <div id="mp-room-code" class="mp-room-code">· · · · ·</div>
+              <div class="mp-room-btns">
+                <button id="mp-room-copy" class="hidden">Copy invite link</button>
+                <button id="mp-room-share" class="hidden">Share…</button>
+              </div>
+              <p id="mp-room-note" class="mp-step">Opening a room…</p>
+            </div>
             <p class="mp-step">
-              Set each slot, then invite every human player one at a time.
+              Players who join take the next seat by themselves. Set factions and teams below.
             </p>
             <div id="mp-slots" class="mp-slots"></div>
             <div id="mp-invite" class="hidden">
@@ -156,13 +164,22 @@
 
           <!-- Join flow -->
           <div id="mp-join-steps" class="hidden">
-            <p class="mp-step">Step 1 — Paste the host's code here:</p>
-            <textarea id="mp-join-offer" class="mp-code" placeholder="Paste host code here…"></textarea>
-            <button id="mp-join-accept">Generate answer</button>
-            <p class="mp-step" id="mp-join-step2" style="display:none">Step 2 — Copy this answer and send it back to the host:</p>
-            <textarea id="mp-join-answer" class="mp-code hidden" readonly placeholder="Answer code…"></textarea>
-            <button id="mp-join-copy" class="hidden">Copy answer</button>
+            <p class="mp-step">Type the host's room code:</p>
+            <form id="mp-join-form" class="mp-join-row">
+              <input id="mp-join-code" class="mp-room-input" maxlength="10" autocomplete="off"
+                autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="ABCDE" aria-label="Room code" />
+              <button id="mp-join-go" type="submit">Join</button>
+            </form>
             <p id="mp-join-status" class="mp-status"></p>
+            <details class="mp-manual">
+              <summary>The host sent a long code instead?</summary>
+              <p class="mp-step">Step 1 — Paste the host's code here:</p>
+              <textarea id="mp-join-offer" class="mp-code" placeholder="Paste host code here…"></textarea>
+              <button id="mp-join-accept">Generate answer</button>
+              <p class="mp-step" id="mp-join-step2" style="display:none">Step 2 — Copy this answer and send it back to the host:</p>
+              <textarea id="mp-join-answer" class="mp-code hidden" readonly placeholder="Answer code…"></textarea>
+              <button id="mp-join-copy" class="hidden">Copy answer</button>
+            </details>
           </div>
 
           <button id="mp-cancel" class="mp-cancel">Back</button>

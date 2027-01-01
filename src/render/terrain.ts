@@ -67,7 +67,22 @@ interface TerrainPalette {
   void: string;
   /** Scorch decal colour. */
   scorch: string;
+  /** Broad mineral stains that break up open ground (rust, ochre, moss). */
+  tint?: RGB;
+  /** Share of 7 px cells holding a lit pebble. */
+  pebbles?: number;
 }
+
+/** Stains and pebbles per map; unlisted maps get a neutral default. */
+const GROUND_EXTRA: Record<string, { tint: RGB; pebbles: number }> = {
+  ashfall: { tint: [98, 72, 52], pebbles: 0.07 },
+  canyon: { tint: [112, 74, 48], pebbles: 0.06 },
+  archipelago: { tint: [74, 82, 54], pebbles: 0.05 },
+  fortress: { tint: [70, 64, 58], pebbles: 0.04 },
+  crater: { tint: [100, 64, 44], pebbles: 0.08 },
+  glacier: { tint: [118, 126, 138], pebbles: 0.02 },
+  highlands: { tint: [80, 86, 52], pebbles: 0.06 },
+};
 
 export const TERRAIN_PALETTES: Record<MapType, TerrainPalette> = {
   // Grey-brown volcanic ash, dark basalt mesas.
@@ -425,6 +440,8 @@ export class TerrainLayer {
   ) {
     const t0 = performance.now();
     this.pal = TERRAIN_PALETTES[mapType] ?? TERRAIN_PALETTES.ashfall;
+    const extra = GROUND_EXTRA[mapType] ?? { tint: this.pal.drift, pebbles: 0.08 };
+    this.pal = { ...this.pal, tint: this.pal.tint ?? extra.tint, pebbles: this.pal.pebbles ?? extra.pebbles };
     this.gw = grid.w;
     this.gh = grid.h;
     this.cols = Math.ceil(grid.worldW / CHUNK);
@@ -874,6 +891,15 @@ export class TerrainLayer {
       else if ((ex < 2.4 || ey < 2.4) && n(wx * 0.3, wy * 0.3) > 0.42) lum *= 1.05;
     }
 
+    // Broad mineral stains: slow noise, so they read as patches of colour
+    // across a base rather than as grain.
+    if (p.tint) {
+      const st = smooth01(0.45, 0.8, n(wx * 0.011 + 91, wy * 0.011 + 37)) * 0.62;
+      r += (p.tint[0] - r) * st;
+      g += (p.tint[1] - g) * st;
+      b += (p.tint[2] - b) * st;
+    }
+
     r = r * lum;
     g = g * lum;
     b = b * lum;
@@ -941,6 +967,43 @@ export class TerrainLayer {
       r += (qr - r) * m;
       g += (qg - g) * m;
       b += (qb - b) * m;
+    }
+
+    // Pebbles: one small stone in some 7 px cells, lit from the north-west
+    // like the rock, with a soft shadow to the south-east. Not on water/ice.
+    const peb = p.pebbles ?? 0;
+    if (peb > 0 && (rf < 0.45 || !(water || ice))) {
+      const cs = 7;
+      const cx = Math.floor(wx / cs);
+      const cy = Math.floor(wy / cs);
+      if (hash2(cx * 17 + 5, cy * 31 + 7) < peb) {
+        const px0 = (cx + 0.3 + hash2(cx + 9, cy + 3) * 0.4) * cs;
+        const py0 = (cy + 0.3 + hash2(cx + 4, cy + 11) * 0.4) * cs;
+        const rad = 0.9 + hash2(cx + 2, cy + 8) * 1.5;
+        const dx = wx - px0;
+        const dy = wy - py0;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        const sd = Math.sqrt((dx - 0.9) * (dx - 0.9) + (dy - 1.1) * (dy - 1.1));
+        const shadow = Math.max(0, Math.min(1, (rad + 0.6 - sd) * 0.9));
+        const k = 1 - shadow * 0.38;
+        r *= k;
+        g *= k;
+        b *= k;
+        const cover = Math.max(0, Math.min(1, (rad - d) * 1.6));
+        if (cover > 0) {
+          const light = -(dx * 0.55 + dy * 0.85) / rad; // -1 .. 1
+          const tone = 1.0 + hash2(cx + 7, cy + 1) * 0.18;
+          // Same stone as the ground around it, just lit: it should read as
+          // texture, not as a speck of snow.
+          const lk = tone + light * 0.28;
+          const pr = r * lk + light * 6;
+          const pg = g * lk + light * 6;
+          const pb = b * lk + light * 5;
+          r += (pr - r) * cover;
+          g += (pg - g) * cover;
+          b += (pb - b) * cover;
+        }
+      }
     }
 
     // Ambient occlusion at the foot of rock, then the cast shadow.

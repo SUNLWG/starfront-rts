@@ -1,3 +1,4 @@
+import { AshLayer } from './ash';
 import { TILE, worldToTile } from '../engine/grid';
 import { FACTIONS, buildingDef, unitDef } from '../sim/defs';
 import { LUMEN_EDGE, SCRAP_EDGE, paletteFor } from '../sim/colors';
@@ -97,8 +98,12 @@ export class Renderer {
    * @param mapType picks the terrain palette; when omitted it is recovered by
    * re-running map generation for the seed (see detectMapType).
    */
+  /** Falling ash, snow or embers over the map. */
+  private ash: AshLayer;
+
   constructor(private world: World, seed: number, mapType?: MapType) {
     this.terrain = terrainFor(world.grid, seed, mapType ?? detectMapType(world, seed));
+    this.ash = new AshLayer(this.terrain.mapType);
     this.fx = new Effects(this.terrain.pal.drift);
     this.fogCanvas = document.createElement('canvas');
     this.fogCanvas.width = world.grid.w;
@@ -369,6 +374,9 @@ export class Renderer {
 
     this.drawFog(ctx, view.pid, b);
     ctx.restore();
+
+    // --- weather: ash, snow or embers drifting over everything ---
+    this.ash.draw(ctx, cam, timeMs, this.avgFrameMs);
 
     // --- selection rectangle, in screen space ---
     if (view.dragging) {

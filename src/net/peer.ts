@@ -86,21 +86,36 @@ export class PeerConnection {
     };
   }
 
-  /** Wait for ICE gathering to finish, then return the encoded local SDP. */
+  /**
+   * Waits for enough ICE gathering, then returns the encoded local SDP.
+   *
+   * Waiting for gathering to *finish* was the slow part of connecting: the
+   * browser keeps probing every network interface, and one that never answers
+   * (a VPN, a phone's second radio) holds it for up to 15 seconds. The route
+   * that matters across the internet is the public address the STUN server
+   * reports, so this goes a moment after that arrives, or after 2.5 s with
+   * whatever it has — usually well under a second in all.
+   */
   private waitForIce(): Promise<string> {
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('ICE timeout')), 15_000);
-      this.pc.onicecandidate = (evt) => {
-        if (evt.candidate === null) {
-          clearTimeout(timeout);
-          resolve(btoa(JSON.stringify(this.pc.localDescription)));
-        }
+      let settled = false;
+      let soon: ReturnType<typeof setTimeout> | null = null;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(cap);
+        if (soon) clearTimeout(soon);
+        const desc = this.pc.localDescription;
+        if (desc && /a=candidate/.test(desc.sdp)) resolve(btoa(JSON.stringify(desc)));
+        else reject(new Error('Could not find a network route'));
       };
-      // Already done (trickle ice finished before we registered)
-      if (this.pc.iceGatheringState === 'complete') {
-        clearTimeout(timeout);
-        resolve(btoa(JSON.stringify(this.pc.localDescription)));
-      }
+      const cap = setTimeout(done, 2500);
+      this.pc.onicecandidate = (evt) => {
+        if (evt.candidate === null) done();
+        // A public address is in: give other interfaces a beat, then go.
+        else if (evt.candidate.type === 'srflx' && !soon) soon = setTimeout(done, 350);
+      };
+      if (this.pc.iceGatheringState === 'complete') done();
     });
   }
 }

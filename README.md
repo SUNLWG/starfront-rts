@@ -30,6 +30,19 @@ npm run preview
 
 ---
 
+## Playing online
+
+Pick **Multiplayer → Host a game**. You get a five-letter room code and an
+invite link: friends pick **Join a game** and type the code, or just open the
+link. Each player who joins takes the next open seat; empty seats can stay AI.
+Press **Start match** when everyone is in.
+
+The room code only introduces the browsers to each other, through a tiny
+relay in `server/` (a Cloudflare Worker: `cd server && npx wrangler deploy`).
+The game itself runs directly between the players. If the relay cannot be
+reached, set a seat to Human and use its **Invite** button to swap connection
+codes by hand.
+
 ## Controls
 
 | Input | Action |

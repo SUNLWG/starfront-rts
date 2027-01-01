@@ -1245,4 +1245,35 @@ button.qslot:focus-visible { outline: 2px solid var(--fa); outline-offset: 1px; 
     linear-gradient(var(--c), var(--c)) bottom right / 6px 2px no-repeat,
     linear-gradient(var(--c), var(--c)) bottom right / 2px 6px no-repeat;
 }
-#btn-full[aria-pressed='true'] i { inset: 12px; transform: rotate(180deg); }
+#btn-full[aria-pressed='true'] i { inset: 8px; opacity: 0.75; }
+
+/* ------------------------------------------------------- fullscreen mode ---
+   The battlefield fills the screen. The console folds into two overlays:
+   the minimap in the bottom-left corner, and the command card in the
+   bottom-right while something is selected. Touches between them fall
+   through to the map. */
+#app.immersive { grid-template-rows: 1fr 0; --console-h: clamp(150px, 40vh, 200px); }
+#app.immersive #bottombar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--console-h);
+  padding: 0 max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  background: none;
+  border: 0;
+  box-shadow: none;
+  pointer-events: none;
+}
+#app.immersive #bottombar::before { display: none; }
+#app.immersive .console-sel { visibility: hidden; }
+#app.immersive .console-mini,
+#app.immersive .console-cmd {
+  pointer-events: auto;
+  align-self: end;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+#app.immersive .console-mini { height: min(132px, 34vh); opacity: 0.94; }
+#app.immersive:not(.has-sel) .console-cmd { visibility: hidden; pointer-events: none; }
+/* The opening checklist would cover half a phone's map: keep it short. */
+#app.immersive .first-steps span:not(.next) { display: none; }

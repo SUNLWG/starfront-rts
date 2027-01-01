@@ -51,7 +51,7 @@ const send = (method, params = {}) => new Promise((r) => { const id = ++seq; pen
 try {
   await send('Runtime.enable');
   await send('Page.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width: +width, height: +height, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setDeviceMetricsOverride', { width: +width, height: +height, deviceScaleFactor: +(process.env.DPR||1), mobile: false });
   await send('Page.navigate', { url });
   await sleep(2000);
   if (process.env.PROFILE) {

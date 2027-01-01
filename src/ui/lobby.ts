@@ -12,6 +12,15 @@ import type { FactionId, PlayerId } from '../sim/types';
 import type { MapType } from '../sim/mapgen';
 import type { AiDifficulty } from '../sim/ai';
 import type { PeerConnection } from '../net/peer';
+import { RoomError, RoomLink, inviteLink, makeRoomCode } from '../net/room';
+
+/** The handshake as it travels through the room relay. */
+type RoomData = { k: 'offer'; code: string } | { k: 'answer'; code: string } | { k: 'full' };
+
+function isRoomData(d: unknown): d is RoomData {
+  const k = (d as RoomData | null)?.k;
+  return k === 'full' || ((k === 'offer' || k === 'answer') && typeof (d as { code?: unknown }).code === 'string');
+}
 
 /**
  * Lobby handshake, sent once per guest before the match starts.
@@ -63,6 +72,12 @@ export class HostLobby {
    */
   private randomSlots = new Set<PlayerId>();
   private connecting: { pid: PlayerId; peer: PeerConnection } | null = null;
+  /** The room-code relay, while the lobby is open. */
+  private room: RoomLink | null = null;
+  /** Guests met through the room, by relay id, until their channel opens. */
+  private arriving = new Map<string, { pid: PlayerId; peer: PeerConnection; was: Slot }>();
+  /** Room guests by relay id once connected, so a lobby leaver frees the slot. */
+  private arrived = new Map<PlayerId, Slot>();
 
   constructor(
     private readonly el: {
@@ -74,6 +89,10 @@ export class HostLobby {
       connect: HTMLElement;
       status: HTMLElement;
       start: HTMLElement;
+      roomCode: HTMLElement | null;
+      roomNote: HTMLElement | null;
+      roomCopy: HTMLElement | null;
+      roomShare: HTMLElement | null;
     },
     private readonly hooks: LobbyHooks,
     private readonly settings: () => { mapType: MapType; diff: AiDifficulty },
@@ -87,7 +106,134 @@ export class HostLobby {
     this.render();
     el.connect.addEventListener('click', () => void this.acceptAnswer());
     el.start.addEventListener('click', () => this.start());
+    void this.openRoom();
   }
+
+  // -- room codes ------------------------------------------------------------
+
+  private async openRoom(): Promise<void> {
+    const { roomCode, roomNote, roomCopy, roomShare } = this.el;
+    if (roomCode) roomCode.textContent = '· · · · ·';
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = makeRoomCode();
+      try {
+        this.room = await RoomLink.open(code, 'host');
+      } catch (err) {
+        if (err instanceof RoomError && err.reason === 'taken') continue;
+        break;
+      }
+      if (roomCode) roomCode.textContent = code;
+      if (roomNote) roomNote.textContent = 'Friends pick Join a game and type this code, or open your invite link.';
+      const link = inviteLink(code);
+      roomCopy?.classList.remove('hidden');
+      roomCopy?.addEventListener('click', () => {
+        void navigator.clipboard?.writeText(link).then(
+          () => (roomCopy.textContent = 'Link copied ✓'),
+          () => (roomCopy.textContent = link),
+        );
+      });
+      if (roomShare && typeof navigator.share === 'function') {
+        roomShare.classList.remove('hidden');
+        roomShare.addEventListener('click', () => {
+          void navigator.share({ title: 'Ashfall', text: `Join my Ashfall game — room ${code}`, url: link }).catch(() => {});
+        });
+      }
+      this.room.onJoined = (id) => void this.greet(id);
+      this.room.onLeft = (id) => this.forget(id);
+      this.room.onMessage = (data, from) => void this.fromRoom(data, from);
+      this.room.onClosed = () => {
+        this.room = null;
+        if (roomNote) roomNote.textContent = 'Lost the room server. Players already in stay in; invite others with the Invite buttons.';
+      };
+      return;
+    }
+    if (roomCode) roomCode.textContent = '—';
+    if (roomNote) {
+      roomNote.textContent =
+        'Room codes are unavailable on this network right now. Set a slot to Human and use its Invite button to swap codes by hand.';
+    }
+  }
+
+  /**
+   * A guest arrived through the room: give them a seat and start the
+   * handshake. Seats fill in order: an empty Human slot first, then an AI
+   * slot, then a closed one, so the host never has to prepare anything.
+   */
+  private async greet(id: string): Promise<void> {
+    const reserved = new Set([...this.arriving.values()].map((a) => a.pid));
+    const free = (s: Slot) => s.id !== HOST_PID && !this.peers.has(s.id) && !reserved.has(s.id);
+    const seat =
+      this.slots.find((s) => free(s) && s.kind === 'human') ??
+      this.slots.find((s) => free(s) && s.kind === 'ai') ??
+      this.slots.find((s) => free(s) && s.kind === 'closed');
+    if (!seat) {
+      this.room?.send({ k: 'full' }, id);
+      return;
+    }
+    const was = { ...seat };
+    seat.kind = 'human';
+    seat.name = `Player ${seat.id}`;
+    const { PeerConnection } = await import('../net/peer');
+    const peer = new PeerConnection('host');
+    this.arriving.set(id, { pid: seat.id, peer, was });
+    this.render();
+    peer.onConnected = () => {
+      this.arriving.delete(id);
+      this.peers.set(seat.id, peer);
+      this.arrived.set(seat.id, was);
+      this.render();
+    };
+    // Someone who leaves before the match starts gives their seat back.
+    peer.onDisconnected = () => this.vacate(seat.id);
+    try {
+      const code = await peer.createOffer();
+      this.room?.send({ k: 'offer', code }, id);
+    } catch (err) {
+      this.forget(id);
+      this.say(String(err), true);
+    }
+  }
+
+  private async fromRoom(data: unknown, from?: string): Promise<void> {
+    if (!from || !isRoomData(data) || data.k !== 'answer') return;
+    const a = this.arriving.get(from);
+    if (!a) return;
+    try {
+      await a.peer.acceptAnswer(data.code);
+    } catch {
+      this.forget(from);
+    }
+  }
+
+  /** A room guest left before their connection finished. */
+  private forget(id: string): void {
+    const a = this.arriving.get(id);
+    if (!a) return;
+    this.arriving.delete(id);
+    a.peer.close();
+    this.restore(a.pid, a.was);
+  }
+
+  /** A connected guest dropped while still in the lobby. */
+  private vacate(pid: PlayerId): void {
+    if (this.started || !this.peers.has(pid)) return;
+    this.peers.delete(pid);
+    const was = this.arrived.get(pid);
+    this.arrived.delete(pid);
+    if (was) this.restore(pid, was);
+    else this.render();
+  }
+
+  private restore(pid: PlayerId, was: Slot): void {
+    const s = this.slots.find((x) => x.id === pid);
+    if (s) {
+      s.kind = was.kind;
+      s.name = was.name;
+    }
+    this.render();
+  }
+
+  private started = false;
 
   /** Human slots other than the host that still need a connection. */
   private pendingInvites(): Slot[] {
@@ -127,11 +273,12 @@ export class HostLobby {
         if (s.kind === 'human') {
           const tag = document.createElement('span');
           const joined = this.peers.has(s.id);
+          const joining = [...this.arriving.values()].some((a) => a.pid === s.id);
           tag.className = `mp-tag ${joined ? 'ok' : ''}`;
-          tag.textContent = joined ? 'connected' : 'not connected';
+          tag.textContent = joined ? 'connected' : joining ? 'joining…' : 'not connected';
           row.appendChild(tag);
 
-          if (!joined) {
+          if (!joined && !joining) {
             const invite = document.createElement('button');
             invite.className = 'mp-mini';
             invite.textContent = 'Invite';
@@ -169,6 +316,13 @@ export class HostLobby {
       if (kind !== 'human' && this.peers.has(s.id)) {
         this.peers.get(s.id)?.close();
         this.peers.delete(s.id);
+        this.arrived.delete(s.id);
+      }
+      for (const [id, a] of this.arriving) {
+        if (a.pid === s.id && kind !== 'human') {
+          a.peer.close();
+          this.arriving.delete(id);
+        }
       }
       this.render();
     });
@@ -297,6 +451,12 @@ export class HostLobby {
       this.say(problem, true);
       return;
     }
+    this.started = true;
+    // No one else can join once the match is under way.
+    this.room?.close();
+    this.room = null;
+    for (const a of this.arriving.values()) a.peer.close();
+    this.arriving.clear();
     const { localPid: _ignored, ...shared } = cfg;
     for (const [pid, peer] of this.peers) {
       const msg: StartMessage = { t: 'start', config: shared, yourPid: pid };
@@ -312,6 +472,7 @@ export class HostLobby {
  */
 export class GuestLobby {
   private peer: PeerConnection | null = null;
+  private room: RoomLink | null = null;
 
   constructor(
     private readonly el: {
@@ -323,6 +484,55 @@ export class GuestLobby {
     },
     private readonly hooks: LobbyHooks,
   ) {}
+
+  /** Joins by room code: the relay carries the handshake, nothing to copy. */
+  async joinRoom(code: string): Promise<void> {
+    this.room?.close();
+    this.peer?.close();
+    this.say(`Looking for room ${code}…`);
+    let room: RoomLink;
+    try {
+      room = await RoomLink.open(code, 'guest');
+    } catch (err) {
+      const why = err instanceof RoomError ? err.reason : 'unreachable';
+      this.say(
+        why === 'nohost'
+          ? `No game is open under ${code}. Check the code with the host.`
+          : why === 'full'
+            ? 'That game is full.'
+            : 'Could not reach the room server. Ask the host for a long code instead (below).',
+        true,
+      );
+      return;
+    }
+    this.room = room;
+    this.say('Found it — connecting to the host…');
+    room.onClosed = () => {
+      this.room = null;
+      if (!this.peer || this.peer.state !== 'connected') this.say('The host closed the game.', true);
+    };
+    room.onMessage = async (data) => {
+      if (!isRoomData(data)) return;
+      if (data.k === 'full') {
+        this.say('That game is full.', true);
+        room.close();
+        return;
+      }
+      if (data.k !== 'offer') return;
+      const { PeerConnection } = await import('../net/peer');
+      const peer = new PeerConnection('guest');
+      this.peer = peer;
+      peer.onMessage = (d) => this.handle(d);
+      peer.onConnected = () => this.say('Connected! Waiting for the host to start…');
+      peer.onDisconnected = () => this.say('Lost the connection to the host.', true);
+      try {
+        const answer = await peer.acceptOffer(data.code);
+        room.send({ k: 'answer', code: answer });
+      } catch (err) {
+        this.say(String(err), true);
+      }
+    };
+  }
 
   async join(): Promise<void> {
     const offerCode = this.el.offer.value.trim();
@@ -356,6 +566,8 @@ export class GuestLobby {
       return;
     }
     if (msg.t !== 'start' || !this.peer) return;
+    this.room?.close();
+    this.room = null;
     // The host's roster is adopted wholesale; only localPid differs per client.
     const cfg: MatchConfig = { ...msg.config, localPid: msg.yourPid };
     this.hooks.onGuestStart(cfg, this.peer, HOST_PID);

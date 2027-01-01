@@ -33,6 +33,7 @@ import { GuestTransport, HostTransport } from './net/transport';
 import type { MatchTransport } from './net/transport';
 import { CampaignScreen } from './ui/campaignScreen';
 import { GuestLobby, HostLobby } from './ui/lobby';
+import { codeFromAddress, normalizeRoomCode } from './net/room';
 import type { LobbyHooks } from './ui/lobby';
 import { stepWorld } from './sim/step';
 import type { World } from './sim/world';
@@ -234,6 +235,18 @@ class Game {
     this.cleanups.push(() => target.removeEventListener(type, handler, opts));
   }
 
+  private immersive = false;
+  private hadSelection = false;
+
+  /** Switches the battlefield-fills-the-screen layout on or off. */
+  private setImmersive(on: boolean): void {
+    this.immersive = on;
+    this.byId('app')?.classList.toggle('immersive', on);
+    this.byId('btn-full')?.setAttribute('aria-pressed', String(on));
+    // The stage just changed size; the canvas must follow before next frame.
+    this.resize();
+  }
+
   private byId(id: string): HTMLElement | null {
     return document.getElementById(id);
   }
@@ -300,28 +313,34 @@ class Game {
       });
     }
 
+    // Fullscreen mode is two things at once: the battlefield layout (the
+    // console folds away into small overlays, so the map fills the screen)
+    // and, where the browser allows it, real fullscreen with no browser bars.
+    // iPhone Safari has no page fullscreen, so there the layout does it alone.
+    this.setImmersive(loadImmersive());
     const btnFull = this.byId('btn-full');
     if (btnFull) {
-      if (!fullscreenSupported()) btnFull.classList.add('hidden');
-      const sync = () => btnFull.setAttribute('aria-pressed', String(isFullscreen()));
-      sync();
       this.on(btnFull, 'click', () => {
         autoFullscreenTried = true;
-        toggleFullscreen();
+        const on = !this.immersive;
+        this.setImmersive(on);
+        saveImmersive(on);
+        if (on && !isFullscreen()) enterFullscreen();
+        else if (!on && isFullscreen()) toggleFullscreen();
         btnFull.blur();
       });
-      this.on(document as unknown as HTMLElement, 'fullscreenchange', () => {
-        sync();
-        // Some phones resize the page a beat after the change event.
-        window.setTimeout(this.resize, 250);
-      });
-      this.on(document as unknown as HTMLElement, 'webkitfullscreenchange', sync);
     }
+    const fsChange = () => {
+      // Some phones resize the page a beat after the change event.
+      window.setTimeout(this.resize, 250);
+    };
+    this.on(document as unknown as HTMLElement, 'fullscreenchange', fsChange);
+    this.on(document as unknown as HTMLElement, 'webkitfullscreenchange', fsChange);
     // On a phone the browser bars eat a big slice of the screen, so the first
     // tap on the battlefield goes fullscreen (once per visit: leaving it is
     // respected). Browsers only allow this from inside a tap.
     this.on(this.canvas, 'touchend', () => {
-      if (autoFullscreenTried || !fullscreenSupported() || isFullscreen()) return;
+      if (autoFullscreenTried || !this.immersive || !fullscreenSupported() || isFullscreen()) return;
       autoFullscreenTried = true;
       enterFullscreen();
     });
@@ -1212,23 +1231,23 @@ class Game {
    * A fixed delay is either too long on a fast link (sluggish orders) or too
    * short on a slow one: then every tick waits for frames that are still in
    * flight, and the match stutters for everybody. The delay covers the worst
-   * round trip in the match plus a tick of slack. It rises at once when the
-   * link slows and falls one tick at a time after a few calm seconds, so a
-   * single spike cannot make it bounce.
+   * round trip in the match plus a tick of slack, capped at half a second. It
+   * rises at once when the link slows and falls one tick every two calm
+   * seconds, so a single spike cannot make it bounce.
    */
   private tuneInputDelay(now: number): void {
     if (this.net.isSolo || !this.transport || now - this.delayCheckAt < 500) return;
     this.delayCheckAt = now;
     const ms = this.transport.latencyMs;
     if (ms <= 0) return; // Not measured yet: keep the starting delay.
-    const want = Math.max(3, Math.min(20, Math.ceil(ms / TICK_MS) + 1));
+    const want = Math.max(3, Math.min(15, Math.ceil(ms / TICK_MS) + 1));
     const cur = this.net.buffer;
     if (want > cur) {
       this.net.setBuffer(want);
       this.delayLowSince = 0;
     } else if (want < cur) {
       if (!this.delayLowSince) this.delayLowSince = now;
-      else if (now - this.delayLowSince > 4000) {
+      else if (now - this.delayLowSince > 2000) {
         this.net.setBuffer(cur - 1);
         this.delayLowSince = now;
       }
@@ -1322,6 +1341,11 @@ class Game {
     );
     this.hud.setFirstSteps(!this.mission);
     this.hud.update(this.view.selection, this.world.tick);
+    const hasSel = this.view.selection.size > 0;
+    if (hasSel !== this.hadSelection) {
+      this.hadSelection = hasSel;
+      this.byId('app')?.classList.toggle('has-sel', hasSel);
+    }
 
     requestAnimationFrame(this.frame);
   };
@@ -1345,6 +1369,31 @@ type FsDoc = Document & {
 type FsEl = HTMLElement & { webkitRequestFullscreen?: () => void };
 
 let autoFullscreenTried = false;
+
+const IMMERSIVE_KEY = 'ashfall.fullscreenMode';
+
+/**
+ * The saved choice, or on by default for phones: a short touch screen is
+ * where the console costs the most battlefield.
+ */
+function loadImmersive(): boolean {
+  try {
+    const saved = localStorage.getItem(IMMERSIVE_KEY);
+    if (saved === '1') return true;
+    if (saved === '0') return false;
+  } catch {
+    // Storage blocked (private mode, sandboxed host): fall through.
+  }
+  return matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) <= 540;
+}
+
+function saveImmersive(on: boolean): void {
+  try {
+    localStorage.setItem(IMMERSIVE_KEY, on ? '1' : '0');
+  } catch {
+    // Not saved; the default applies next time.
+  }
+}
 
 function fullscreenSupported(): boolean {
   const d = document as FsDoc;
@@ -1656,7 +1705,20 @@ function bootMultiplayer(): void {
     const start = el('mp-start');
     if (!slots || !invite || !inviteWho || !offer || !answer || !connect || !status || !start) return;
     hostLobby = new HostLobby(
-      { slots, invite, inviteWho, offer, answer, connect, status, start },
+      {
+        slots,
+        invite,
+        inviteWho,
+        offer,
+        answer,
+        connect,
+        status,
+        start,
+        roomCode: el('mp-room-code'),
+        roomNote: el('mp-room-note'),
+        roomCopy: el('mp-room-copy'),
+        roomShare: el('mp-room-share'),
+      },
       hooks,
       settings,
     );
@@ -1668,18 +1730,48 @@ function bootMultiplayer(): void {
 
   // ---- Guest ----
   let guestLobby: GuestLobby | null = null;
-  mpJoinBtn?.addEventListener('click', () => {
+  const openJoin = (): GuestLobby | null => {
     mpHostFlow?.classList.add('hidden');
     mpJoinSteps?.classList.remove('hidden');
     const offer = ta('mp-join-offer');
     const answer = ta('mp-join-answer');
     const status = el('mp-join-status');
-    if (!offer || !answer || !status) return;
-    guestLobby = new GuestLobby(
+    if (!offer || !answer || !status) return null;
+    guestLobby ??= new GuestLobby(
       { offer, answer, step2: el('mp-join-step2'), copy: el('mp-join-copy'), status },
       hooks,
     );
+    return guestLobby;
+  };
+  mpJoinBtn?.addEventListener('click', () => {
+    openJoin();
+    (el('mp-join-code') as HTMLInputElement | null)?.focus();
   });
+  const codeInput = el('mp-join-code') as HTMLInputElement | null;
+  el('mp-join-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const code = normalizeRoomCode(codeInput?.value ?? '');
+    const status = el('mp-join-status');
+    if (!code) {
+      if (status) {
+        status.textContent = 'Room codes are 5 letters and numbers, like K7QPX.';
+        status.className = 'mp-status err';
+      }
+      return;
+    }
+    if (codeInput) codeInput.value = code;
+    codeInput?.blur();
+    void openJoin()?.joinRoom(code);
+  });
+
+  // An invite link (?join=CODE) goes straight to joining that room.
+  const linked = codeFromAddress();
+  if (linked) {
+    history.replaceState(null, '', location.pathname);
+    showPanel();
+    if (codeInput) codeInput.value = linked;
+    void openJoin()?.joinRoom(linked);
+  }
 
   el('mp-join-accept')?.addEventListener('click', () => void guestLobby?.join());
   el('mp-join-copy')?.addEventListener('click', () => {

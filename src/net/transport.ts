@@ -26,28 +26,25 @@ function validFrom(from: unknown, tick: number): number | undefined {
 const PING_MS = 500;
 
 /**
- * Round-trip estimate for one link, smoothed the way TCP does it: a running
- * mean plus four times the running deviation, so one slow packet raises the
- * estimate and a jittery link keeps a safety margin.
+ * Round-trip estimate for one link: the second-slowest of the last 16 pings
+ * (8 seconds). Slow pings that keep coming raise it, so a jittery link keeps
+ * its margin, but a single hitch (a long frame while the match loads, a
+ * garbage-collection pause) is ignored and forgotten within seconds.
  */
 class RttMeter {
-  private srtt = -1;
-  private rttvar = 0;
+  private samples: number[] = [];
 
   sample(ms: number): void {
     if (!(ms >= 0) || ms > 10_000) return;
-    if (this.srtt < 0) {
-      this.srtt = ms;
-      this.rttvar = ms / 2;
-      return;
-    }
-    this.rttvar = 0.75 * this.rttvar + 0.25 * Math.abs(this.srtt - ms);
-    this.srtt = 0.875 * this.srtt + 0.125 * ms;
+    this.samples.push(ms);
+    if (this.samples.length > 16) this.samples.shift();
   }
 
-  /** 0 until the first reply arrives. */
+  /** 0 until enough replies have arrived to judge. */
   get estimate(): number {
-    return this.srtt < 0 ? 0 : this.srtt + 4 * this.rttvar;
+    if (this.samples.length < 3) return 0;
+    const sorted = [...this.samples].sort((a, b) => b - a);
+    return sorted[1];
   }
 }
 
