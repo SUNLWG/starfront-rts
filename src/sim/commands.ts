@@ -18,7 +18,11 @@ import type { World } from './world';
  * decision.
  */
 export type GameCommand =
-  | { k: 'order'; ids: number[]; x: number; y: number; targetId: number; attackMove: boolean }
+  /**
+   * `force`: attack the target even if it is your own or an ally's (friendly
+   * fire). Only ever set by an explicit attack command, never a plain click.
+   */
+  | { k: 'order'; ids: number[]; x: number; y: number; targetId: number; attackMove: boolean; force?: boolean }
   | { k: 'rally'; ids: number[]; x: number; y: number }
   | { k: 'stop'; ids: number[] }
   | { k: 'hold'; ids: number[] }
@@ -61,7 +65,14 @@ export function isValidCommand(v: unknown): v is GameCommand {
   const c = v as Record<string, unknown>;
   switch (c.k) {
     case 'order':
-      return IDS(c.ids) && NUM(c.x) && NUM(c.y) && NUM(c.targetId) && typeof c.attackMove === 'boolean';
+      return (
+        IDS(c.ids) &&
+        NUM(c.x) &&
+        NUM(c.y) &&
+        NUM(c.targetId) &&
+        typeof c.attackMove === 'boolean' &&
+        (c.force === undefined || typeof c.force === 'boolean')
+      );
     case 'rally':
       return IDS(c.ids) && NUM(c.x) && NUM(c.y);
     case 'stop':
@@ -175,11 +186,14 @@ function doOrder(
   // stale or invented id simply degrades to a move order.
   const target = c.targetId >= 0 ? w.get(c.targetId) ?? null : null;
   const hostile = !!target && w.isHostile(pid, target.owner);
+  // Friendly fire: a forced attack on your own or an ally's unit or building.
+  const attackIt = !!target && target.kind !== EKind.Resource && (hostile || c.force === true);
 
   for (const e of units) {
     const def = unitDef(e.defId);
 
-    if (hostile && target) {
+    // A unit ordered to attack itself just stays where it is.
+    if (attackIt && target && target.id !== e.id) {
       e.order.kind = 'attack';
       e.order.targetId = target.id;
       clearPath(e);

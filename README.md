@@ -55,6 +55,7 @@ codes by hand.
 | Arrows / middle-drag / screen edge | Pan the camera |
 | `Mouse wheel` | Zoom |
 | `A` | Attack-move (then right-click a destination) |
+| `A` then click your own or an ally's unit, or `Ctrl` + right-click it | Friendly fire: attack your own team |
 | `S` | Stop · `H` Hold position |
 | `E` `F` `C` `B` | Build supply / military / tech / turret |
 | `Q` `W` | Train, with a structure selected |
@@ -78,6 +79,7 @@ shows what it can train; click a queued item to cancel and refund it.
 | One-finger drag | Box-select units |
 | Tap / double-tap | Select one / every visible unit of that type |
 | Long-press (hold ½ s) | Contextual order — move, attack, mine, assist |
+| Attack button, then tap your own unit | Friendly fire: attack your own team |
 | Two-finger drag | Pan the camera |
 | Pinch | Zoom |
 | Drag on the minimap | Move the camera |

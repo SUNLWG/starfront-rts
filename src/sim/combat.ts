@@ -186,7 +186,9 @@ function detonate(w: World, p: Projectile, direct: Entity | null): void {
     for (let i = 0; i < ids.length; i++) {
       const other = w.byId.get(ids[i]);
       if (!other || !other.alive || hit.has(other.id)) continue;
-      if (!w.isHostile(p.owner, other.owner)) continue;
+      // Friends are spared, except the one the shot was deliberately aimed
+      // at (a forced attack): that one takes the blast like anyone else.
+      if (!w.isHostile(p.owner, other.owner) && other.id !== p.targetId) continue;
       if (other.kind === EKind.Resource) continue;
       const d = Math.max(0, dist(other.x, other.y, p.x, p.y) - other.radius);
       if (d > p.splash) continue;

@@ -410,8 +410,9 @@ class Game {
         return;
       }
       // Right-click cancels an armed attack-move and gives a plain order.
+      // Ctrl/Cmd + right-click forces an attack, even on your own side.
       this.setAttackMoveArmed(false);
-      this.issueContextOrder(p.x, p.y);
+      this.issueContextOrder(p.x, p.y, e.ctrlKey || e.metaKey);
       return;
     }
     if (e.button === 1) {
@@ -431,7 +432,9 @@ class Game {
     // A (then left-click) is the attack-move convention: the click is the
     // target, not a new selection.
     if (this.attackMoveArmed) {
-      this.issueContextOrder(p.x, p.y);
+      // Aimed at a unit or building, it is an attack on that target
+      // whoever owns it: this is how you fire on your own team.
+      this.issueContextOrder(p.x, p.y, true);
       this.setAttackMoveArmed(false);
       return;
     }
@@ -612,7 +615,7 @@ class Game {
       return;
     }
     if (this.attackMoveArmed) {
-      this.issueContextOrder(this.touchX0, this.touchY0);
+      this.issueContextOrder(this.touchX0, this.touchY0, true);
       this.setAttackMoveArmed(false);
       return;
     }
@@ -877,10 +880,11 @@ class Game {
     this.canvas.classList.toggle('attack-armed', on);
   }
 
-  private issueContextOrder(sx: number, sy: number): void {
+  /** @param force attack the target even if it is on your own team. */
+  private issueContextOrder(sx: number, sy: number, force = false): void {
     const target = this.entityAt(sx, sy);
     const wpt = this.cam.screenToWorld(sx, sy);
-    this.issueWorldOrder(wpt.x, wpt.y, target);
+    this.issueWorldOrder(wpt.x, wpt.y, target, force);
   }
 
   /**
@@ -895,7 +899,7 @@ class Game {
     this.net.submit(cmd);
   }
 
-  private issueWorldOrder(wx: number, wy: number, target: Entity | null): void {
+  private issueWorldOrder(wx: number, wy: number, target: Entity | null, force = false): void {
     const mine = this.selectedMine();
     if (mine.length === 0) return;
 
@@ -912,7 +916,16 @@ class Game {
     }
 
     const hostile = !!target && this.world.isHostile(PID, target.owner);
-    this.ping(wx, wy, hostile);
+    // Friendly fire only when asked for, and only at a real target (not at
+    // scrap or crystals, and not a unit ordered to shoot only itself).
+    const friendlyFire =
+      force &&
+      !!target &&
+      !hostile &&
+      target.kind !== EKind.Resource &&
+      !(units.length === 1 && units[0].id === target.id);
+    this.ping(wx, wy, hostile || friendlyFire);
+    if (friendlyFire) this.world.notice('Friendly fire!', PID);
 
     this.submit({
       k: 'order',
@@ -920,7 +933,8 @@ class Game {
       x: wx,
       y: wy,
       targetId: target ? target.id : -1,
-      attackMove: this.attackMoveArmed,
+      attackMove: this.attackMoveArmed && !friendlyFire,
+      ...(friendlyFire ? { force: true } : {}),
     });
     this.setAttackMoveArmed(false);
   }

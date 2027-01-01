@@ -1654,3 +1654,52 @@ describe('faction signatures', () => {
     }
   });
 });
+
+describe('friendly fire', () => {
+  /** A soldier and a teammate's worker a few tiles apart on open ground. */
+  const setup = () => {
+    const w = duel(4242, 'concord', 'tessellate');
+    const hq = w.entities.find((e) => e.owner === 1 && e.kind === EKind.Building)!;
+    const worker = w.entities.find((e) => e.owner === 1 && e.kind === EKind.Unit)!;
+    const armyDef = Object.values(UNIT_DEFS).find(
+      (d) => d.faction === 'concord' && !d.worker && !d.flying && !d.heals && d.damage > 0 && d.splash <= 0,
+    )!;
+    const soldier = w.spawnUnit(armyDef.id, 1, worker.x + 40, worker.y);
+    void hq;
+    return { w, worker, soldier };
+  };
+
+  it('attacks your own unit only when the order is forced', () => {
+    const { w, worker, soldier } = setup();
+    const hp0 = worker.hp;
+    const plain: GameCommand = { k: 'order', ids: [soldier.id], x: worker.x, y: worker.y, targetId: worker.id, attackMove: false };
+    applyCommand(w, 1, plain);
+    expect(soldier.order.kind, 'a plain order on a friend is a move').not.toBe('attack');
+    for (let i = 0; i < 90; i++) stepWorld(w, []);
+    expect(worker.hp, 'a plain order must not hurt a friend').toBe(hp0);
+
+    applyCommand(w, 1, { ...plain, force: true });
+    expect(soldier.order.kind).toBe('attack');
+    for (let i = 0; i < 240 && worker.hp === hp0; i++) stepWorld(w, []);
+    expect(worker.hp, 'a forced attack should land').toBeLessThan(hp0);
+  });
+
+  it('lets a splash weapon hit the friend it was aimed at, but not bystanders', () => {
+    const w = duel(4243, 'concord', 'tessellate');
+    const splashDef = Object.values(UNIT_DEFS).find((d) => d.splash > 0 && !d.flying && !d.worker)!;
+    const gunner = w.spawnUnit(splashDef.id, 1, 400, 400);
+    const victim = w.spawnUnit(splashDef.id, 1, 400 + Math.min(splashDef.range, 120), 400);
+    const hp0 = victim.hp;
+    applyCommand(w, 1, { k: 'order', ids: [gunner.id], x: victim.x, y: victim.y, targetId: victim.id, attackMove: false, force: true });
+    for (let i = 0; i < 300 && victim.hp === hp0; i++) stepWorld(w, []);
+    expect(victim.hp, 'the aimed-at friend takes the blast').toBeLessThan(hp0);
+    expect(gunner.hp, 'the gunner is not caught in its own blast').toBe(unitDef(splashDef.id).hp);
+  });
+
+  it('accepts the force flag on the wire and rejects junk', () => {
+    const base = { k: 'order', ids: [1], x: 1, y: 2, targetId: 3, attackMove: false };
+    expect(isValidCommand({ ...base, force: true })).toBe(true);
+    expect(isValidCommand(base)).toBe(true);
+    expect(isValidCommand({ ...base, force: 'yes' })).toBe(false);
+  });
+});
