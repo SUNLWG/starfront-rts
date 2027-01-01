@@ -58,6 +58,22 @@ With a worker selected, the command card shows build options. Pick one, then
 click the map to place it. With a production structure selected, the card
 shows what it can train; click a queued item to cancel and refund it.
 
+### On a phone or tablet
+
+| Touch | Action |
+| --- | --- |
+| One-finger drag | Box-select units |
+| Tap / double-tap | Select one / every visible unit of that type |
+| Long-press (hold ½ s) | Contextual order — move, attack, mine, assist |
+| Two-finger drag | Pan the camera |
+| Pinch | Zoom |
+| Drag on the minimap | Move the camera |
+| Placing a structure | Drag the outline into place, lift to build |
+| Corner button (top left) | Fullscreen — the first tap in a match also goes fullscreen |
+
+On an iPhone, Safari has no fullscreen for web pages: use **Share → Add to
+Home Screen** and open Ashfall from there to play without browser bars.
+
 ---
 
 ## The two factions

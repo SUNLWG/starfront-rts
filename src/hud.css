@@ -124,6 +124,7 @@
 }
 
 #minimap {
+  touch-action: none;
   display: block;
   width: 100%;
   height: 100%;
@@ -1227,3 +1228,21 @@ button.qslot:focus-visible { outline: 2px solid var(--fa); outline-offset: 1px; 
 @media (max-height: 760px) {
   .sel-empty em { display: none; }
 }
+
+/* Fullscreen toggle: four drawn corners that point out, or in once it is on. */
+#btn-full { position: relative; }
+#btn-full i {
+  position: absolute;
+  inset: 10px;
+  --c: var(--fa, #ffd9a0);
+  background:
+    linear-gradient(var(--c), var(--c)) top left / 6px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top left / 2px 6px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 6px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 2px 6px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 6px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 2px 6px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 6px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 2px 6px no-repeat;
+}
+#btn-full[aria-pressed='true'] i { inset: 12px; transform: rotate(180deg); }

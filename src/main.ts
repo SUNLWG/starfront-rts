@@ -259,6 +259,14 @@ class Game {
     this.on(this.canvas, 'mouseleave', () => (this.mouseInside = false));
     this.on(this.canvas, 'wheel', this.onWheel as EventListener, { passive: false });
 
+    const active = { passive: false };
+    this.on(this.canvas, 'touchstart', this.onTouchStart as EventListener, active);
+    this.on(this.canvas, 'touchmove', this.onTouchMove as EventListener, active);
+    this.on(this.canvas, 'touchend', this.onTouchEnd as EventListener, active);
+    this.on(this.canvas, 'touchcancel', this.onTouchEnd as EventListener, active);
+    this.on(this.miniCanvas, 'touchstart', this.onMiniTouch as EventListener, active);
+    this.on(this.miniCanvas, 'touchmove', this.onMiniTouch as EventListener, active);
+
     this.on(this.miniCanvas, 'contextmenu', (e) => e.preventDefault());
     this.on(this.miniCanvas, 'mousedown', this.onMiniDown as EventListener);
     this.on(this.miniCanvas, 'mousemove', this.onMiniMove as EventListener);
@@ -291,6 +299,32 @@ class Game {
         btnSound.setAttribute('aria-pressed', String(muted));
       });
     }
+
+    const btnFull = this.byId('btn-full');
+    if (btnFull) {
+      if (!fullscreenSupported()) btnFull.classList.add('hidden');
+      const sync = () => btnFull.setAttribute('aria-pressed', String(isFullscreen()));
+      sync();
+      this.on(btnFull, 'click', () => {
+        autoFullscreenTried = true;
+        toggleFullscreen();
+        btnFull.blur();
+      });
+      this.on(document as unknown as HTMLElement, 'fullscreenchange', () => {
+        sync();
+        // Some phones resize the page a beat after the change event.
+        window.setTimeout(this.resize, 250);
+      });
+      this.on(document as unknown as HTMLElement, 'webkitfullscreenchange', sync);
+    }
+    // On a phone the browser bars eat a big slice of the screen, so the first
+    // tap on the battlefield goes fullscreen (once per visit: leaving it is
+    // respected). Browsers only allow this from inside a tap.
+    this.on(this.canvas, 'touchend', () => {
+      if (autoFullscreenTried || !fullscreenSupported() || isFullscreen()) return;
+      autoFullscreenTried = true;
+      enterFullscreen();
+    });
 
     const resume = this.byId('gm-resume');
     if (resume) this.on(resume, 'click', () => this.toggleMenu(false));
@@ -405,20 +439,178 @@ class Game {
       this.view.dragX1 = p.x;
       this.view.dragY1 = p.y;
     }
-    if (this.view.placing) {
-      const wpt = this.cam.screenToWorld(p.x, p.y);
-      const def = buildingDef(this.view.placing);
-      this.view.placeTileX = worldToTile(wpt.x) - (def.tilesW >> 1);
-      this.view.placeTileY = worldToTile(wpt.y) - (def.tilesH >> 1);
-      this.view.placeValid = canPlaceBuilding(
-        this.world,
-        PID,
-        this.view.placing,
-        this.view.placeTileX,
-        this.view.placeTileY,
-        true,
-      ).ok;
+    this.updatePlacement(p.x, p.y);
+  };
+
+  /** Moves the building ghost under a screen point. */
+  private updatePlacement(sx: number, sy: number): void {
+    if (!this.view.placing) return;
+    const wpt = this.cam.screenToWorld(sx, sy);
+    const def = buildingDef(this.view.placing);
+    this.view.placeTileX = worldToTile(wpt.x) - (def.tilesW >> 1);
+    this.view.placeTileY = worldToTile(wpt.y) - (def.tilesH >> 1);
+    this.view.placeValid = canPlaceBuilding(
+      this.world,
+      PID,
+      this.view.placing,
+      this.view.placeTileX,
+      this.view.placeTileY,
+      true,
+    ).ok;
+  }
+
+  // -- touch (phones and tablets) -----------------------------------------
+  //
+  // Phones send no mouse events while a finger moves, so dragging needs its
+  // own handlers:
+  //   one-finger drag  → box-select (like left-drag)
+  //   tap              → select; double-tap grabs every visible unit of a type
+  //   long-press       → contextual order (like right-click)
+  //   two fingers      → drag to pan the map, pinch to zoom
+  //   placing building → drag the ghost, lift to place
+
+  private touchMode: 'none' | 'one' | 'pinch' | 'done' = 'none';
+  private touchId = -1;
+  private touchX0 = 0;
+  private touchY0 = 0;
+  private touchMoved = false;
+  private longPressTimer = 0;
+  private pinchMidX = 0;
+  private pinchMidY = 0;
+  private pinchDist = 0;
+
+  private touchPos(t: Touch): { x: number; y: number } {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: t.clientX - r.left, y: t.clientY - r.top };
+  }
+
+  private clearLongPress(): void {
+    if (this.longPressTimer) window.clearTimeout(this.longPressTimer);
+    this.longPressTimer = 0;
+  }
+
+  private startPinch(e: TouchEvent): void {
+    this.clearLongPress();
+    this.view.dragging = false;
+    this.touchMode = 'pinch';
+    const a = this.touchPos(e.touches[0]);
+    const b = this.touchPos(e.touches[1]);
+    this.pinchMidX = (a.x + b.x) / 2;
+    this.pinchMidY = (a.y + b.y) / 2;
+    this.pinchDist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+  }
+
+  private onTouchStart = (e: TouchEvent): void => {
+    e.preventDefault();
+    if (e.touches.length >= 2) {
+      this.startPinch(e);
+      return;
     }
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const p = this.touchPos(t);
+    this.touchMode = 'one';
+    this.touchId = t.identifier;
+    this.touchX0 = p.x;
+    this.touchY0 = p.y;
+    this.touchMoved = false;
+    this.mouseX = p.x;
+    this.mouseY = p.y;
+
+    if (this.view.placing) {
+      this.updatePlacement(p.x, p.y);
+      return;
+    }
+    if (this.attackMoveArmed) return;
+
+    this.view.dragging = true;
+    this.view.dragX0 = this.view.dragX1 = p.x;
+    this.view.dragY0 = this.view.dragY1 = p.y;
+    this.dragStartedAt = performance.now();
+
+    // Holding still is the phone's right-click.
+    this.clearLongPress();
+    this.longPressTimer = window.setTimeout(() => {
+      this.longPressTimer = 0;
+      if (this.touchMode !== 'one' || this.touchMoved) return;
+      this.view.dragging = false;
+      this.touchMode = 'done';
+      this.issueContextOrder(this.touchX0, this.touchY0);
+      navigator.vibrate?.(15);
+    }, 450);
+  };
+
+  private onTouchMove = (e: TouchEvent): void => {
+    e.preventDefault();
+    if (this.touchMode === 'pinch' && e.touches.length >= 2) {
+      const a = this.touchPos(e.touches[0]);
+      const b = this.touchPos(e.touches[1]);
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      this.cam.pan((this.pinchMidX - mx) / this.cam.zoom, (this.pinchMidY - my) / this.cam.zoom);
+      this.cam.zoomAt(mx, my, dist / this.pinchDist);
+      this.pinchMidX = mx;
+      this.pinchMidY = my;
+      this.pinchDist = dist;
+      return;
+    }
+    if (this.touchMode !== 'one') return;
+    const t = Array.from(e.touches).find((x) => x.identifier === this.touchId);
+    if (!t) return;
+    const p = this.touchPos(t);
+    this.mouseX = p.x;
+    this.mouseY = p.y;
+    if (Math.hypot(p.x - this.touchX0, p.y - this.touchY0) > 10) {
+      this.touchMoved = true;
+      this.clearLongPress();
+    }
+    if (this.view.placing) {
+      this.updatePlacement(p.x, p.y);
+      return;
+    }
+    if (this.view.dragging) {
+      this.view.dragX1 = p.x;
+      this.view.dragY1 = p.y;
+    }
+  };
+
+  private onTouchEnd = (e: TouchEvent): void => {
+    e.preventDefault();
+    this.clearLongPress();
+    const mode = this.touchMode;
+    // After a pinch (or a long-press order), wait for every finger to lift
+    // so a leftover finger doesn't start a box or a tap.
+    if (mode !== 'one' || e.type === 'touchcancel') {
+      this.view.dragging = false;
+      this.touchMode = e.touches.length === 0 ? 'none' : 'done';
+      return;
+    }
+    this.touchMode = e.touches.length === 0 ? 'none' : 'done';
+
+    if (this.view.placing) {
+      this.tryPlace();
+      return;
+    }
+    if (this.attackMoveArmed) {
+      this.issueContextOrder(this.touchX0, this.touchY0);
+      this.setAttackMoveArmed(false);
+      return;
+    }
+    if (!this.view.dragging) return;
+    this.view.dragging = false;
+    if (!this.touchMoved) this.clickSelect(this.touchX0, this.touchY0, false);
+    else this.boxSelect(false);
+  };
+
+  private onMiniTouch = (e: TouchEvent): void => {
+    e.preventDefault();
+    const t = e.touches[0];
+    if (!t) return;
+    const r = this.miniCanvas.getBoundingClientRect();
+    const scale = this.miniCanvas.width / r.width;
+    const wpt = this.minimap.toWorld((t.clientX - r.left) * scale, (t.clientY - r.top) * scale);
+    this.cam.centerOn(wpt.x, wpt.y);
   };
 
   private onMouseUp = (e: MouseEvent): void => {
@@ -989,15 +1181,59 @@ class Game {
     }
   }
 
-  private updateStallNotice(stalled: boolean): void {
-    if (stalled === this.stalling) return;
-    this.stalling = stalled;
-    if (stalled) {
-      const who = this.net
-        .waitingOn(this.world.tick)
-        .map((p) => this.world.players[p]?.name ?? `Player ${p}`)
-        .join(', ');
-      if (who) this.world.notice(`Waiting for ${who}…`, PID);
+  /**
+   * Says who the match is waiting for, but only once a stall has lasted a
+   * second. Short hitches are normal on a real connection, and a notice for
+   * each one made the game feel far choppier than it was.
+   */
+  private updateStallNotice(stalled: boolean, now: number): void {
+    if (!stalled) {
+      this.stalling = false;
+      this.stallSince = 0;
+      return;
+    }
+    if (!this.stallSince) this.stallSince = now;
+    if (this.stalling || now - this.stallSince < 1000) return;
+    this.stalling = true;
+    const who = this.net
+      .waitingOn(this.world.tick)
+      .map((p) => this.world.players[p]?.name ?? `Player ${p}`)
+      .join(', ');
+    if (who) this.world.notice(`Waiting for ${who}…`, PID);
+  }
+
+  private stallSince = 0;
+  private delayCheckAt = 0;
+  private delayLowSince = 0;
+
+  /**
+   * Sizes the multiplayer input delay to the measured connection.
+   *
+   * A fixed delay is either too long on a fast link (sluggish orders) or too
+   * short on a slow one: then every tick waits for frames that are still in
+   * flight, and the match stutters for everybody. The delay covers the worst
+   * round trip in the match plus a tick of slack. It rises at once when the
+   * link slows and falls one tick at a time after a few calm seconds, so a
+   * single spike cannot make it bounce.
+   */
+  private tuneInputDelay(now: number): void {
+    if (this.net.isSolo || !this.transport || now - this.delayCheckAt < 500) return;
+    this.delayCheckAt = now;
+    const ms = this.transport.latencyMs;
+    if (ms <= 0) return; // Not measured yet: keep the starting delay.
+    const want = Math.max(3, Math.min(20, Math.ceil(ms / TICK_MS) + 1));
+    const cur = this.net.buffer;
+    if (want > cur) {
+      this.net.setBuffer(want);
+      this.delayLowSince = 0;
+    } else if (want < cur) {
+      if (!this.delayLowSince) this.delayLowSince = now;
+      else if (now - this.delayLowSince > 4000) {
+        this.net.setBuffer(cur - 1);
+        this.delayLowSince = now;
+      }
+    } else {
+      this.delayLowSince = 0;
     }
   }
 
@@ -1035,6 +1271,7 @@ class Game {
     const dtMs = Math.min(120, rawDt);
     this.lastFrame = now;
     this.adaptResolution(rawDt);
+    this.tuneInputDelay(now);
 
     this.panCamera(dtMs);
 
@@ -1057,7 +1294,7 @@ class Game {
       // frame lands we would fast-forward through several ticks at once.
       if (stalled) this.accumulator = Math.min(this.accumulator, TICK_MS);
       else if (steps === 5) this.accumulator = 0;
-      this.updateStallNotice(stalled);
+      this.updateStallNotice(stalled, now);
     }
 
     // Drop dead entities from the selection.
@@ -1094,6 +1331,56 @@ class Game {
 
 /** The live match, so Restart can tear the old one down cleanly. */
 let current: Game | null = null;
+
+// -- fullscreen ----------------------------------------------------------------
+//
+// Safari on iPad still only has the webkit-prefixed calls; iPhone Safari has
+// none for pages at all (the home-screen meta tags in index.html cover it).
+
+type FsDoc = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => void;
+  webkitFullscreenEnabled?: boolean;
+};
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => void };
+
+let autoFullscreenTried = false;
+
+function fullscreenSupported(): boolean {
+  const d = document as FsDoc;
+  return !!(d.fullscreenEnabled || d.webkitFullscreenEnabled);
+}
+
+function isFullscreen(): boolean {
+  const d = document as FsDoc;
+  return !!(d.fullscreenElement || d.webkitFullscreenElement);
+}
+
+function enterFullscreen(): void {
+  const el = document.documentElement as FsEl;
+  const done = () => {
+    // Landscape suits the battlefield; most browsers only allow the lock
+    // while fullscreen, and desktop ones refuse it — both are fine.
+    const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+    o?.lock?.('landscape').catch(() => {});
+  };
+  try {
+    if (el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(done, () => {});
+    else el.webkitRequestFullscreen?.();
+  } catch {
+    // Refused (not from a tap, or blocked by the page's host): stay windowed.
+  }
+}
+
+function toggleFullscreen(): void {
+  if (!isFullscreen()) {
+    enterFullscreen();
+    return;
+  }
+  const d = document as FsDoc;
+  if (d.exitFullscreen) d.exitFullscreen().catch(() => {});
+  else d.webkitExitFullscreen?.();
+}
 
 /** Boots a match from a fully-resolved roster. */
 export function startMatch(config: MatchConfig, transport: MatchTransport | null = null): void {

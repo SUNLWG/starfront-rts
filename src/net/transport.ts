@@ -17,13 +17,47 @@ function validTick(t: unknown): t is number {
   return typeof t === 'number' && Number.isInteger(t) && t >= 0;
 }
 
+/** The optional gap start of a frame, kept only when it makes sense. */
+function validFrom(from: unknown, tick: number): number | undefined {
+  return validTick(from) && from < tick ? from : undefined;
+}
+
+/** How often each link is timed. */
+const PING_MS = 500;
+
+/**
+ * Round-trip estimate for one link, smoothed the way TCP does it: a running
+ * mean plus four times the running deviation, so one slow packet raises the
+ * estimate and a jittery link keeps a safety margin.
+ */
+class RttMeter {
+  private srtt = -1;
+  private rttvar = 0;
+
+  sample(ms: number): void {
+    if (!(ms >= 0) || ms > 10_000) return;
+    if (this.srtt < 0) {
+      this.srtt = ms;
+      this.rttvar = ms / 2;
+      return;
+    }
+    this.rttvar = 0.75 * this.rttvar + 0.25 * Math.abs(this.srtt - ms);
+    this.srtt = 0.875 * this.srtt + 0.125 * ms;
+  }
+
+  /** 0 until the first reply arrives. */
+  get estimate(): number {
+    return this.srtt < 0 ? 0 : this.srtt + 4 * this.rttvar;
+  }
+}
+
 /**
  * How a client exchanges lockstep traffic with the rest of the match.
  *
- * Deliberately small: input frames and checksums are the only things that
- * cross the wire. No world state is ever sent — if it were, this would stop
- * being lockstep and start being a netcode problem an order of magnitude
- * harder.
+ * Deliberately small: input frames and checksums are the only game traffic
+ * that crosses the wire, plus pings that time the links. No world state is
+ * ever sent — if it were, this would stop being lockstep and start being a
+ * netcode problem an order of magnitude harder.
  */
 export interface MatchTransport {
   onFrame: ((f: InputFrame) => void) | null;
@@ -32,13 +66,30 @@ export interface MatchTransport {
   onDrop: ((pid: PlayerId, afterTick: number) => void) | null;
   sendFrame(f: InputFrame): void;
   broadcastChecksum(tick: number, sum: number): void;
+  /**
+   * Worst round trip in the match, in ms (0 while still unknown). Frames
+   * between two guests go through the host, so their one-way time is half of
+   * one guest's round trip plus half of the other's — never more than this.
+   */
+  readonly latencyMs: number;
   close(): void;
 }
 
 type Wire =
-  | { t: 'f'; tick: number; pid: PlayerId; cmds: unknown[] }
+  | { t: 'f'; tick: number; pid: PlayerId; cmds: unknown[]; from?: number }
   | { t: 'c'; tick: number; pid: PlayerId; sum: number }
-  | { t: 'd'; pid: PlayerId; after: number };
+  | { t: 'd'; pid: PlayerId; after: number }
+  /** Ping and its echo, timed by the sender's own clock. */
+  | { t: 'p'; s: number }
+  | { t: 'q'; s: number }
+  /** The host's worst round trip, shared so every client sizes its delay alike. */
+  | { t: 'r'; ms: number };
+
+function frameWire(f: InputFrame, pid: PlayerId): string {
+  const msg: Wire = { t: 'f', tick: f.tick, pid, cmds: f.cmds };
+  if (f.from !== undefined) msg.from = f.from;
+  return JSON.stringify(msg);
+}
 
 /**
  * Host side of a star topology: every guest holds one connection to the host,
@@ -58,15 +109,27 @@ export class HostTransport implements MatchTransport {
   private peers = new Map<PlayerId, PeerConnection>();
   /** Highest frame tick relayed for each guest: the cut tick if it drops. */
   private lastTick = new Map<PlayerId, number>();
+  private rtt = new Map<PlayerId, RttMeter>();
+  private pinger: ReturnType<typeof setInterval>;
 
-  constructor(private localPid: PlayerId) {}
+  constructor(private localPid: PlayerId) {
+    this.pinger = setInterval(() => this.ping(), PING_MS);
+  }
+
+  get latencyMs(): number {
+    let worst = 0;
+    for (const m of this.rtt.values()) worst = Math.max(worst, m.estimate);
+    return worst;
+  }
 
   /** Registers a connected guest and starts relaying for it. */
   addGuest(pid: PlayerId, peer: PeerConnection): void {
     this.peers.set(pid, peer);
+    this.rtt.set(pid, new RttMeter());
     peer.onMessage = (data) => this.handle(pid, data);
     peer.onDisconnected = () => {
       this.peers.delete(pid);
+      this.rtt.delete(pid);
       // Everyone stops waiting for this player after the last tick the host
       // relayed for them. The notice follows those frames on the same ordered
       // channel, so every guest holds them before it applies the cut.
@@ -74,6 +137,16 @@ export class HostTransport implements MatchTransport {
       this.relay(pid, JSON.stringify({ t: 'd', pid, after }));
       this.onDrop?.(pid, after);
     };
+  }
+
+  private ping(): void {
+    const s = performance.now();
+    const ping = JSON.stringify({ t: 'p', s });
+    const hint = JSON.stringify({ t: 'r', ms: Math.round(this.latencyMs) });
+    for (const peer of this.peers.values()) {
+      peer.send(ping);
+      peer.send(hint);
+    }
   }
 
   private handle(fromPid: PlayerId, data: string): void {
@@ -89,11 +162,17 @@ export class HostTransport implements MatchTransport {
       if (!validTick(msg.tick)) return;
       this.lastTick.set(fromPid, Math.max(this.lastTick.get(fromPid) ?? -1, msg.tick));
       const frame: InputFrame = { tick: msg.tick, pid: fromPid, cmds: cleanCommands(msg.cmds) as never[] };
+      const from = validFrom(msg.from, msg.tick);
+      if (from !== undefined) frame.from = from;
       this.onFrame?.(frame);
-      this.relay(fromPid, JSON.stringify({ ...msg, pid: fromPid }));
+      this.relay(fromPid, frameWire(frame, fromPid));
     } else if (msg.t === 'c') {
       this.onChecksum?.(msg.tick, fromPid, msg.sum);
       this.relay(fromPid, JSON.stringify({ ...msg, pid: fromPid }));
+    } else if (msg.t === 'p') {
+      this.peers.get(fromPid)?.send(JSON.stringify({ t: 'q', s: msg.s }));
+    } else if (msg.t === 'q' && typeof msg.s === 'number') {
+      this.rtt.get(fromPid)?.sample(performance.now() - msg.s);
     }
   }
 
@@ -106,7 +185,7 @@ export class HostTransport implements MatchTransport {
   }
 
   sendFrame(f: InputFrame): void {
-    const payload = JSON.stringify({ t: 'f', tick: f.tick, pid: this.localPid, cmds: f.cmds });
+    const payload = frameWire(f, this.localPid);
     for (const peer of this.peers.values()) peer.send(payload);
   }
 
@@ -116,6 +195,7 @@ export class HostTransport implements MatchTransport {
   }
 
   close(): void {
+    clearInterval(this.pinger);
     for (const peer of this.peers.values()) peer.close();
     this.peers.clear();
   }
@@ -127,6 +207,11 @@ export class GuestTransport implements MatchTransport {
   onChecksum: ((tick: number, pid: PlayerId, sum: number) => void) | null = null;
   onDrop: ((pid: PlayerId, afterTick: number) => void) | null = null;
 
+  private own = new RttMeter();
+  /** The host's worst link, which covers guest-to-guest paths too. */
+  private hostWorst = 0;
+  private pinger: ReturnType<typeof setInterval>;
+
   constructor(
     private peer: PeerConnection,
     private localPid: PlayerId,
@@ -134,6 +219,14 @@ export class GuestTransport implements MatchTransport {
   ) {
     peer.onMessage = (data) => this.handle(data);
     peer.onDisconnected = () => this.onDrop?.(this.hostPid, -1);
+    this.pinger = setInterval(
+      () => this.peer.send(JSON.stringify({ t: 'p', s: performance.now() })),
+      PING_MS,
+    );
+  }
+
+  get latencyMs(): number {
+    return Math.max(this.own.estimate, this.hostWorst);
   }
 
   private handle(data: string): void {
@@ -145,16 +238,25 @@ export class GuestTransport implements MatchTransport {
     }
     if (msg.t === 'f') {
       if (!validTick(msg.tick)) return;
-      this.onFrame?.({ tick: msg.tick, pid: msg.pid, cmds: cleanCommands(msg.cmds) as never[] });
+      const frame: InputFrame = { tick: msg.tick, pid: msg.pid, cmds: cleanCommands(msg.cmds) as never[] };
+      const from = validFrom(msg.from, msg.tick);
+      if (from !== undefined) frame.from = from;
+      this.onFrame?.(frame);
     } else if (msg.t === 'c') {
       this.onChecksum?.(msg.tick, msg.pid, msg.sum);
     } else if (msg.t === 'd' && typeof msg.after === 'number') {
       this.onDrop?.(msg.pid, msg.after);
+    } else if (msg.t === 'p') {
+      this.peer.send(JSON.stringify({ t: 'q', s: msg.s }));
+    } else if (msg.t === 'q' && typeof msg.s === 'number') {
+      this.own.sample(performance.now() - msg.s);
+    } else if (msg.t === 'r' && typeof msg.ms === 'number' && msg.ms >= 0) {
+      this.hostWorst = Math.min(10_000, msg.ms);
     }
   }
 
   sendFrame(f: InputFrame): void {
-    this.peer.send(JSON.stringify({ t: 'f', tick: f.tick, pid: this.localPid, cmds: f.cmds }));
+    this.peer.send(frameWire(f, this.localPid));
   }
 
   broadcastChecksum(tick: number, sum: number): void {
@@ -162,6 +264,7 @@ export class GuestTransport implements MatchTransport {
   }
 
   close(): void {
+    clearInterval(this.pinger);
     this.peer.close();
   }
 }
