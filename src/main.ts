@@ -1721,10 +1721,11 @@ function bootMultiplayer(): void {
 
   // ---- Host ----
   let hostLobby: HostLobby | null = null;
-  mpHostBtn?.addEventListener('click', () => {
+  const openHost = (): HostLobby | null => {
     mpHostFlow?.classList.add('hidden');
+    mpJoinSteps?.classList.add('hidden');
     mpHostSteps?.classList.remove('hidden');
-    if (hostLobby) return; // Keep the roster if they go back and forth.
+    if (hostLobby) return hostLobby; // Keep the roster if they go back and forth.
     const slots = el('mp-slots');
     const invite = el('mp-invite');
     const inviteWho = el('mp-invite-who');
@@ -1733,7 +1734,7 @@ function bootMultiplayer(): void {
     const connect = el('mp-host-connect');
     const status = el('mp-host-status');
     const start = el('mp-start');
-    if (!slots || !invite || !inviteWho || !offer || !answer || !connect || !status || !start) return;
+    if (!slots || !invite || !inviteWho || !offer || !answer || !connect || !status || !start) return null;
     hostLobby = new HostLobby(
       {
         slots,
@@ -1755,7 +1756,9 @@ function bootMultiplayer(): void {
       hooks,
       settings,
     );
-  });
+    return hostLobby;
+  };
+  mpHostBtn?.addEventListener('click', () => void openHost());
 
   el('mp-offer-copy')?.addEventListener('click', () => {
     void navigator.clipboard.writeText(ta('mp-offer-box')?.value ?? '');
@@ -1785,7 +1788,11 @@ function bootMultiplayer(): void {
   const quick = el('mp-quick') as HTMLButtonElement | null;
   const openGames =
     openRoot && openList && quick
-      ? new OpenGamesList({ root: openRoot, list: openList, quick, status: el('mp-join-status') }, joinByCode)
+      ? new OpenGamesList({ root: openRoot, list: openList, quick, status: el('mp-join-status') }, joinByCode, () => {
+          // Nobody to join: host an open game so the next Quick match lands here.
+          guestLobby?.leave();
+          openHost()?.listPublicly('No open games were waiting, so this one is listed. Anyone pressing Quick match lands here.');
+        })
       : null;
   mpJoinBtn?.addEventListener('click', () => {
     openJoin();

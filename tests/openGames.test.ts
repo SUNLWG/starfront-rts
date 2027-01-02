@@ -51,3 +51,28 @@ describe('open games list', () => {
     await expect(fetchOpenGames('wss://rooms.example')).rejects.toThrow();
   });
 });
+
+describe('quick match with nothing open', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('hosts instead of giving up', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ games: [] }))));
+    const { OpenGamesList } = await import('../src/ui/openGames');
+    const quickListeners: Array<() => void> = [];
+    const quick = { disabled: false, addEventListener: (_: string, f: () => void) => quickListeners.push(f) };
+    const node = () => ({ innerHTML: '', textContent: '', className: '', appendChild: () => {}, isConnected: false, getClientRects: () => [] });
+    const joined: string[] = [];
+    let hosted = 0;
+    const list = new OpenGamesList(
+      { root: node() as never, list: node() as never, quick: quick as never, status: node() as never },
+      (c) => joined.push(c),
+      () => hosted++,
+    );
+    void list;
+    vi.stubGlobal('document', { createElement: () => ({ ...node(), append: () => {}, addEventListener: () => {} }) });
+    quickListeners[0]();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(hosted).toBe(1);
+    expect(joined).toEqual([]);
+  });
+});

@@ -135,6 +135,45 @@ export class HostLobby {
   /** What the board shows now, as sent; '' when not listed. */
   private lastListed = '';
 
+  /**
+   * Lists this lobby for Quick match (ticks "Let anyone join"), e.g. when
+   * Quick match found nothing and hosts a game instead.
+   */
+  listPublicly(note?: string): void {
+    const box = this.el.listPublic;
+    if (box) box.checked = true;
+    if (note) {
+      this.quickNote = note;
+      if (this.room && this.el.roomNote) this.el.roomNote.textContent = note;
+    }
+    this.publish();
+  }
+
+  /** Shown under the room code instead of the usual line, once the room opens. */
+  private quickNote: string | null = null;
+  private titleFlash: ReturnType<typeof setInterval> | null = null;
+  private titleBase = '';
+
+  /** A player connected: make sure a host waiting in another tab notices. */
+  private someoneArrived(): void {
+    if (typeof document === 'undefined' || !document.hidden || this.titleFlash) return;
+    const base = document.title;
+    this.titleBase = base;
+    let on = false;
+    this.titleFlash = setInterval(() => {
+      on = !on;
+      document.title = on ? '▶ Player joined!' : base;
+    }, 900);
+    const stop = (): void => {
+      if (document.hidden) return;
+      if (this.titleFlash) clearInterval(this.titleFlash);
+      this.titleFlash = null;
+      document.title = base;
+      document.removeEventListener('visibilitychange', stop);
+    };
+    document.addEventListener('visibilitychange', stop);
+  }
+
   /** Seats a stranger could still take (the same ones greet() would give). */
   private freeSeats(): number {
     const reserved = new Set([...this.arriving.values()].map((a) => a.pid));
@@ -172,7 +211,10 @@ export class HostLobby {
         break;
       }
       if (roomCode) roomCode.textContent = code;
-      if (roomNote) roomNote.textContent = 'Friends pick Join a game and type this code, or open your invite link.';
+      if (roomNote) {
+        roomNote.textContent =
+          this.quickNote ?? 'Friends pick Join a game and type this code, or open your invite link.';
+      }
       const link = inviteLink(code);
       roomCopy?.classList.remove('hidden');
       roomCopy?.addEventListener('click', () => {
@@ -235,6 +277,7 @@ export class HostLobby {
       this.peers.set(seat.id, peer);
       this.arrived.set(seat.id, was);
       this.render();
+      this.someoneArrived();
     };
     // Someone who leaves before the match starts gives their seat back.
     peer.onDisconnected = () => this.vacate(seat.id);
@@ -461,6 +504,9 @@ export class HostLobby {
       this.say(`Waiting for ${waiting.length} player${waiting.length > 1 ? 's' : ''} to join.`);
     } else if (problem) {
       this.say(problem, true);
+    } else if (this.peers.size > 0) {
+      const n = this.peers.size;
+      this.say(`${n} player${n === 1 ? '' : 's'} joined — press Start match when you're ready.`);
     } else {
       this.say('Ready.');
     }
@@ -525,6 +571,11 @@ export class HostLobby {
       return;
     }
     this.started = true;
+    if (this.titleFlash) {
+      clearInterval(this.titleFlash);
+      this.titleFlash = null;
+      document.title = this.titleBase;
+    }
     if (this.publishTimer) clearInterval(this.publishTimer);
     this.publishTimer = null;
     // No one else can join once the match is under way.
@@ -559,6 +610,15 @@ export class GuestLobby {
     },
     private readonly hooks: LobbyHooks,
   ) {}
+
+  /** Drops any half-made connection (the player went to host instead). */
+  leave(): void {
+    this.room?.close();
+    this.room = null;
+    this.peer?.close();
+    this.peer = null;
+    this.say('');
+  }
 
   /** Joins by room code: the relay carries the handshake, nothing to copy. */
   async joinRoom(code: string): Promise<void> {

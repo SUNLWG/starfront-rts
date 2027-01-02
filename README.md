@@ -51,7 +51,8 @@ Press **Start match** when everyone is in.
 
 No one to play with? Tick **Let anyone join** in your lobby and the game shows
 up under **Open games** on everyone's Join screen; **Quick match** drops a
-player straight into the open game that has waited longest. It is off by
+player straight into the open game that has waited longest — and if nothing is
+open, it hosts a listed game for you, so the next player to press it joins you. It is off by
 default, and the listing disappears when the match starts or the host leaves.
 
 The room code only introduces the browsers to each other, through a tiny

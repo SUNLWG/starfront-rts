@@ -33,6 +33,8 @@ export class OpenGamesList {
   constructor(
     private readonly el: { root: HTMLElement; list: HTMLElement; quick: HTMLButtonElement; status: HTMLElement | null },
     private readonly join: (code: string) => void,
+    /** Quick match found nothing: host an open game instead. */
+    private readonly hostInstead?: () => void,
   ) {
     el.quick.addEventListener('click', () => void this.quickMatch());
   }
@@ -76,7 +78,10 @@ export class OpenGamesList {
       const li = document.createElement('li');
       li.className = 'mp-open-empty';
       li.textContent =
-        problem ?? 'No open games right now. Host one and tick “Let anyone join”, or join a friend by code.';
+        problem ??
+        (this.hostInstead
+          ? 'No open games right now. Press Quick match to open one — the next player to press it joins you.'
+          : 'No open games right now. Host one and tick “Let anyone join”, or join a friend by code.');
       list.appendChild(li);
       return;
     }
@@ -122,6 +127,9 @@ export class OpenGamesList {
       }
       if (pick) {
         this.go(pick.code);
+      } else if (this.hostInstead) {
+        this.stop();
+        this.hostInstead();
       } else if (status) {
         status.textContent = 'No open games right now. Host one and tick “Let anyone join” — others will find it here.';
         status.className = 'mp-status';
