@@ -49,6 +49,11 @@ invite link: friends pick **Join a game** and type the code, or just open the
 link. Each player who joins takes the next open seat; empty seats can stay AI.
 Press **Start match** when everyone is in.
 
+No one to play with? Tick **Let anyone join** in your lobby and the game shows
+up under **Open games** on everyone's Join screen; **Quick match** drops a
+player straight into the open game that has waited longest. It is off by
+default, and the listing disappears when the match starts or the host leaves.
+
 The room code only introduces the browsers to each other, through a tiny
 relay in `server/` (a Cloudflare Worker: `cd server && npx wrangler deploy`).
 The game itself runs directly between the players. If the relay cannot be

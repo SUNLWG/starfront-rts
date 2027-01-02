@@ -843,3 +843,64 @@
 .acct-stats dt { font: 700 10px var(--hud-display); letter-spacing: .14em; text-transform: uppercase; color: #8e958c; }
 .acct-stats dd { margin: 0; font: 700 20px/1.1 var(--hud-num); color: #f3efe2; }
 #acct-delete { border-color: #a0523f; color: #ffb4a0; }
+
+/* ---- Open games / Quick match ---- */
+.mp-public {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: #d8c8b0;
+  cursor: pointer;
+}
+.mp-public input { width: 16px; height: 16px; accent-color: #e07a3a; }
+.mp-public span { color: #8f8170; font-size: 12px; }
+.mp-public:has(input:disabled) { opacity: 0.5; cursor: default; }
+.mp-open {
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(224, 122, 58, 0.25);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  text-align: left;
+}
+.mp-open-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #b7a58c;
+}
+.mp-quick {
+  padding: 6px 14px;
+  font-weight: 700;
+  color: #1b120b;
+  background: #e07a3a;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.mp-quick:hover { background: #f0904e; }
+.mp-quick:disabled { opacity: 0.6; cursor: wait; }
+.mp-open-list { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow-y: auto; }
+.mp-open-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.mp-open-list li:first-child { border-top: 0; }
+.mp-open-list li span { display: flex; flex-direction: column; min-width: 0; }
+.mp-open-list li b { font-size: 14px; color: #f0e2cc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-open-list li small { font-size: 11px; color: #9c8d78; }
+.mp-open-list li.mp-open-empty { display: block; font-size: 12px; color: #9c8d78; padding: 4px 0; }

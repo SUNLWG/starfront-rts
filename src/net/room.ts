@@ -49,6 +49,47 @@ export function codeFromAddress(): string | null {
   return raw ? normalizeRoomCode(raw) : null;
 }
 
+/** What a listed room shows to strangers. */
+export interface OpenGameInfo {
+  name: string;
+  free: number;
+  map: string;
+  v: string;
+}
+
+/** One room on the open-games board. `since` is when it was first listed. */
+export interface OpenGame extends OpenGameInfo {
+  code: string;
+  since: number;
+}
+
+/** The open-games board, oldest first. Throws when the server can't be reached. */
+export async function fetchOpenGames(server = ROOM_SERVER, timeoutMs = 6000): Promise<OpenGame[]> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${server.replace(/^ws/, 'http')}/lobby`, { signal: ctl.signal, cache: 'no-store' });
+    if (!res.ok) throw new Error(`lobby ${res.status}`);
+    const body = (await res.json()) as { games?: unknown };
+    return Array.isArray(body.games) ? body.games.filter(isOpenGame) : [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isOpenGame(g: unknown): g is OpenGame {
+  if (!g || typeof g !== 'object') return false;
+  const o = g as Record<string, unknown>;
+  return (
+    typeof o.code === 'string' &&
+    normalizeRoomCode(o.code) === o.code &&
+    typeof o.free === 'number' &&
+    typeof o.name === 'string' &&
+    typeof o.map === 'string' &&
+    typeof o.v === 'string'
+  );
+}
+
 export type RoomRefusal = 'taken' | 'nohost' | 'full' | 'unreachable';
 
 export class RoomError extends Error {
@@ -157,6 +198,14 @@ export class RoomLink {
 
   private raw(msg: unknown): void {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
+  /**
+   * Host: show this room on the public open-games board (Quick match), or
+   * take it off with null. Only what is passed here is shown.
+   */
+  announce(info: OpenGameInfo | null): void {
+    this.raw(info ? { t: 'public', on: true, ...info } : { t: 'public', on: false });
   }
 
   /** Host: `to` is the guest id. Guest: leave it out, it always goes to the host. */

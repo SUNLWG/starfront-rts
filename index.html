@@ -195,6 +195,8 @@
                 <button id="mp-room-share" class="hidden">Share…</button>
               </div>
               <p id="mp-room-note" class="mp-step">Opening a room…</p>
+              <label class="mp-public"><input id="mp-public" type="checkbox" disabled />
+                Let anyone join <span>(shows in Quick match)</span></label>
             </div>
             <p class="mp-step">
               Players who join take the next seat by themselves. Set factions and teams below.
@@ -221,6 +223,13 @@
               <button id="mp-join-go" type="submit">Join</button>
             </form>
             <p id="mp-join-status" class="mp-status"></p>
+            <div id="mp-open" class="mp-open">
+              <div class="mp-open-head">
+                <span>Open games</span>
+                <button id="mp-quick" type="button" class="mp-quick">Quick match</button>
+              </div>
+              <ul id="mp-open-list" class="mp-open-list"><li class="mp-open-empty">Looking…</li></ul>
+            </div>
             <details class="mp-manual">
               <summary>The host sent a long code instead?</summary>
               <p class="mp-step">Step 1 — Paste the host's code here:</p>

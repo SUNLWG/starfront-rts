@@ -33,6 +33,7 @@ import { GuestTransport, HostTransport } from './net/transport';
 import type { MatchTransport } from './net/transport';
 import { CampaignScreen } from './ui/campaignScreen';
 import { GuestLobby, HostLobby } from './ui/lobby';
+import { OpenGamesList } from './ui/openGames';
 import { codeFromAddress, normalizeRoomCode } from './net/room';
 import { GAME_VERSION } from './version';
 import { recordResult } from './net/account';
@@ -1747,6 +1748,9 @@ function bootMultiplayer(): void {
         roomNote: el('mp-room-note'),
         roomCopy: el('mp-room-copy'),
         roomShare: el('mp-room-share'),
+        listPublic: el('mp-public') as HTMLInputElement | null,
+        mapLabel: (map) =>
+          (document.querySelector(`#maptype option[value="${map}"]`) as HTMLOptionElement | null)?.text ?? map,
       },
       hooks,
       settings,
@@ -1772,8 +1776,20 @@ function bootMultiplayer(): void {
     );
     return guestLobby;
   };
+  const joinByCode = (code: string): void => {
+    if (codeInput) codeInput.value = code;
+    void openJoin()?.joinRoom(code);
+  };
+  const openRoot = el('mp-open');
+  const openList = el('mp-open-list');
+  const quick = el('mp-quick') as HTMLButtonElement | null;
+  const openGames =
+    openRoot && openList && quick
+      ? new OpenGamesList({ root: openRoot, list: openList, quick, status: el('mp-join-status') }, joinByCode)
+      : null;
   mpJoinBtn?.addEventListener('click', () => {
     openJoin();
+    openGames?.start();
     (el('mp-join-code') as HTMLInputElement | null)?.focus();
   });
   const codeInput = el('mp-join-code') as HTMLInputElement | null;
@@ -1798,8 +1814,8 @@ function bootMultiplayer(): void {
   if (linked) {
     history.replaceState(null, '', location.pathname);
     showPanel();
-    if (codeInput) codeInput.value = linked;
-    void openJoin()?.joinRoom(linked);
+    joinByCode(linked);
+    openGames?.start();
   }
 
   el('mp-join-accept')?.addEventListener('click', () => void guestLobby?.join());

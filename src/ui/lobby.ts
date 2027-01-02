@@ -12,7 +12,7 @@ import type { FactionId, PlayerId } from '../sim/types';
 import type { MapType } from '../sim/mapgen';
 import type { AiDifficulty } from '../sim/ai';
 import type { PeerConnection } from '../net/peer';
-import { RoomError, RoomLink, inviteLink, makeRoomCode } from '../net/room';
+import { RoomError, RoomLink, inviteLink, makeRoomCode, type OpenGameInfo } from '../net/room';
 import { GAME_VERSION, canPlayTogether } from '../version';
 import { NAME_RULE, account } from '../net/account';
 
@@ -109,6 +109,9 @@ export class HostLobby {
       roomNote: HTMLElement | null;
       roomCopy: HTMLElement | null;
       roomShare: HTMLElement | null;
+      /** "Let anyone join": lists the room for Quick match. */
+      listPublic?: HTMLInputElement | null;
+      mapLabel?: (map: MapType) => string;
     },
     private readonly hooks: LobbyHooks,
     private readonly settings: () => { mapType: MapType; diff: AiDifficulty },
@@ -123,6 +126,36 @@ export class HostLobby {
     el.connect.addEventListener('click', () => void this.acceptAnswer());
     el.start.addEventListener('click', () => this.start());
     void this.openRoom();
+    el.listPublic?.addEventListener('change', () => this.publish());
+    // The map is picked outside the lobby, so look again now and then.
+    this.publishTimer = setInterval(() => this.publish(), 4000);
+  }
+
+  private publishTimer: ReturnType<typeof setInterval> | null = null;
+  /** What the board shows now, as sent; '' when not listed. */
+  private lastListed = '';
+
+  /** Seats a stranger could still take (the same ones greet() would give). */
+  private freeSeats(): number {
+    const reserved = new Set([...this.arriving.values()].map((a) => a.pid));
+    return this.slots.filter((s) => s.id !== HOST_PID && !this.peers.has(s.id) && !reserved.has(s.id)).length;
+  }
+
+  /** Puts the room on the open-games board, keeps it current, or takes it off. */
+  private publish(): void {
+    const room = this.room;
+    const box = this.el.listPublic;
+    if (!room || !box || this.started) return;
+    let info: OpenGameInfo | null = null;
+    const free = this.freeSeats();
+    if (box.checked && free > 0) {
+      const map = this.settings().mapType;
+      info = { name: account.name ?? '', free, map: this.el.mapLabel?.(map) ?? map, v: GAME_VERSION };
+    }
+    const key = info ? JSON.stringify(info) : '';
+    if (key === this.lastListed) return;
+    this.lastListed = key;
+    room.announce(info);
   }
 
   // -- room codes ------------------------------------------------------------
@@ -157,8 +190,12 @@ export class HostLobby {
       this.room.onJoined = (id) => void this.greet(id);
       this.room.onLeft = (id) => this.forget(id);
       this.room.onMessage = (data, from) => void this.fromRoom(data, from);
+      if (this.el.listPublic) this.el.listPublic.disabled = false;
+      this.publish();
       this.room.onClosed = () => {
         this.room = null;
+        this.lastListed = '';
+        if (this.el.listPublic) this.el.listPublic.disabled = true;
         if (roomNote) roomNote.textContent = 'Lost the room server. Players already in stay in; invite others with the Invite buttons.';
       };
       return;
@@ -325,6 +362,7 @@ export class HostLobby {
       this.el.slots.appendChild(row);
     }
     this.refreshStart();
+    this.publish();
   }
 
   private kindSelect(s: Slot): HTMLSelectElement {
@@ -487,6 +525,8 @@ export class HostLobby {
       return;
     }
     this.started = true;
+    if (this.publishTimer) clearInterval(this.publishTimer);
+    this.publishTimer = null;
     // No one else can join once the match is under way.
     this.room?.close();
     this.room = null;
