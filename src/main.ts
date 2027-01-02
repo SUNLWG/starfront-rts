@@ -35,6 +35,8 @@ import { CampaignScreen } from './ui/campaignScreen';
 import { GuestLobby, HostLobby } from './ui/lobby';
 import { codeFromAddress, normalizeRoomCode } from './net/room';
 import { GAME_VERSION } from './version';
+import { recordResult } from './net/account';
+import { bootAccount } from './ui/accountPanel';
 import type { LobbyHooks } from './ui/lobby';
 import { stepWorld } from './sim/step';
 import type { World } from './sim/world';
@@ -236,6 +238,7 @@ class Game {
     this.cleanups.push(() => target.removeEventListener(type, handler, opts));
   }
 
+  private resultRecorded = false;
   private immersive = false;
   private hadSelection = false;
 
@@ -1331,6 +1334,14 @@ class Game {
       this.updateStallNotice(stalled, now);
     }
 
+    // Count the result once, when the match is decided.
+    if (!this.resultRecorded && this.world.winner !== 0) {
+      this.resultRecorded = true;
+      const me = this.world.players[PID];
+      const won = this.world.winnerTeam === me.team && !me.defeated;
+      recordResult(won, !this.net.isSolo);
+    }
+
     // Drop dead entities from the selection.
     for (const id of [...this.view.selection]) {
       if (!this.world.get(id)) this.view.selection.delete(id);
@@ -1516,6 +1527,7 @@ function startGame(
 }
 
 function boot(): void {
+  bootAccount();
   const ver = document.getElementById('game-version');
   if (ver) ver.textContent = `v${GAME_VERSION}`;
   const startBtn = document.getElementById('start') as HTMLButtonElement | null;

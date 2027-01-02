@@ -305,6 +305,15 @@ export function markCompleted(id: string): void {
   }
 }
 
+/** Replaces the finished-mission list (used when a save is merged from an account). */
+export function replaceCompleted(ids: string[]): void {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify([...new Set(ids)]));
+  } catch {
+    /* Progress is a convenience, not a requirement. */
+  }
+}
+
 export function resetCampaign(): void {
   try {
     localStorage.removeItem(SAVE_KEY);

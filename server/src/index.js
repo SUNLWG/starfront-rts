@@ -15,6 +15,27 @@
  * connected the game talks directly between their browsers.
  */
 import { DurableObject } from 'cloudflare:workers';
+import { account, Player } from './account.js';
+export { Player };
+
+/** Pages allowed to use accounts (the game's own sites, and local testing). */
+const ORIGINS = ['https://sunlwg.github.io', 'http://localhost:5199', 'http://localhost:5173'];
+
+function replier(origin) {
+  const allow = ORIGINS.includes(origin) ? origin : ORIGINS[0];
+  return (body, status) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: {
+        'content-type': 'application/json',
+        'access-control-allow-origin': allow,
+        'access-control-allow-methods': 'POST',
+        'access-control-allow-headers': 'content-type',
+        'access-control-max-age': '86400',
+        vary: 'Origin',
+      },
+    });
+}
 
 const CODE = /^[A-Z2-9]{4,8}$/;
 const MAX_GUESTS = 7;
@@ -25,6 +46,19 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === '/' || url.pathname === '/health') {
       return new Response('ashfall rooms ok', { headers: { 'access-control-allow-origin': '*' } });
+    }
+    const acct = url.pathname.match(/^\/acct\/([a-z]+)$/);
+    if (acct) {
+      const origin = req.headers.get('origin') || '';
+      const reply = replier(origin);
+      if (req.method === 'OPTIONS') return reply({}, 200);
+      if (req.method !== 'POST' || !ORIGINS.includes(origin)) return reply({ error: 'not_allowed' }, 403);
+      try {
+        return await account(acct[1], req, env, reply);
+      } catch (e) {
+        console.error('acct', acct[1], e && e.message);
+        return reply({ error: 'server' }, 500);
+      }
     }
     const m = url.pathname.match(/^\/room\/([A-Za-z0-9]+)$/);
     if (!m) return new Response('not found', { status: 404 });

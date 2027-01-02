@@ -30,6 +30,18 @@ npm run preview
 
 ---
 
+## Accounts
+
+Playing never needs an account. **Sign in** (top of the main menu) to keep
+your campaign progress and match stats on every device: create an account
+with a username and password, no email. You get a one-time **recovery code**
+for a forgotten password, so write it down. Signed-in players show up by
+name in multiplayer lobbies.
+
+The password never leaves the browser: it is stretched with PBKDF2 and only
+the result is sent to the server (`server/src/account.js`), which stores a
+salted hash of it. Ten wrong passwords lock an account for 15 minutes.
+
 ## Playing online
 
 Pick **Multiplayer → Host a game**. You get a five-letter room code and an

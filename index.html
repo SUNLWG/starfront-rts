@@ -30,6 +30,7 @@
 
         <!-- Home -->
         <nav id="screen-home" class="screen">
+          <button id="btn-account" class="acct-chip" type="button">Sign in</button>
           <button class="big" data-go="campaign">
             <b>Campaign</b>
             <small>Five missions for each of the three factions</small>
@@ -124,6 +125,54 @@
         </section>
 
       <!-- Multiplayer connect panel -->
+      <div id="acct-panel" class="hidden" role="dialog" aria-labelledby="acct-title">
+        <div class="mp-card acct-card">
+          <h2 id="acct-title">Account</h2>
+
+          <form id="acct-form" class="acct-form" novalidate>
+            <div class="acct-tabs" role="tablist">
+              <button type="button" data-mode="login" class="on">Sign in</button>
+              <button type="button" data-mode="register">Create account</button>
+              <button type="button" data-mode="reset">Forgot password</button>
+            </div>
+            <p id="acct-hint" class="mp-desc">Sign in to keep your campaign progress and stats on every device. No email needed.</p>
+            <label class="acct-label">Username
+              <input id="acct-name" class="acct-input" autocomplete="username" maxlength="16" autocapitalize="off" spellcheck="false" />
+            </label>
+            <label id="acct-code-row" class="acct-label hidden">Recovery code
+              <input id="acct-code" class="acct-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX" />
+            </label>
+            <label class="acct-label"><span id="acct-pass-label">Password</span>
+              <input id="acct-pass" class="acct-input" type="password" autocomplete="current-password" maxlength="200" />
+            </label>
+            <label id="acct-pass2-row" class="acct-label hidden">Password again
+              <input id="acct-pass2" class="acct-input" type="password" autocomplete="new-password" maxlength="200" />
+            </label>
+            <button id="acct-go" type="submit" class="mp-action">Sign in</button>
+            <p id="acct-status" class="mp-status" aria-live="polite"></p>
+          </form>
+
+          <div id="acct-recovery" class="acct-recovery hidden">
+            <p class="mp-step"><b>Write this recovery code down.</b> If you ever forget your password, it is the only way back into your account.</p>
+            <div id="acct-recovery-code" class="acct-rc"></div>
+            <div class="mp-room-btns"><button id="acct-recovery-copy" type="button">Copy code</button></div>
+            <button id="acct-recovery-ok" class="mp-action" type="button">I've saved it</button>
+          </div>
+
+          <div id="acct-home" class="hidden">
+            <p class="mp-step acct-me">Signed in as <b id="acct-me"></b></p>
+            <dl id="acct-stats" class="acct-stats"></dl>
+            <p id="acct-sync" class="mp-status"></p>
+            <div class="mp-room-btns">
+              <button id="acct-logout" type="button">Sign out</button>
+              <button id="acct-delete" type="button">Delete account</button>
+            </div>
+          </div>
+
+          <button id="acct-close" class="mp-cancel" type="button">Back</button>
+        </div>
+      </div>
+
       <div id="mp-panel" class="hidden">
         <div class="mp-card">
           <h2>Multiplayer</h2>

@@ -14,6 +14,12 @@ import type { AiDifficulty } from '../sim/ai';
 import type { PeerConnection } from '../net/peer';
 import { RoomError, RoomLink, inviteLink, makeRoomCode } from '../net/room';
 import { GAME_VERSION } from '../version';
+import { NAME_RULE, account } from '../net/account';
+
+/** A name from the wire, if it is a valid account name. */
+function cleanName(n: unknown): string | null {
+  return typeof n === 'string' && NAME_RULE.test(n) ? n : null;
+}
 
 /**
  * The handshake as it travels through the room relay. `v` is the sender's
@@ -22,7 +28,7 @@ import { GAME_VERSION } from '../version';
  */
 type RoomData =
   | { k: 'offer'; code: string; v?: string }
-  | { k: 'answer'; code: string; v?: string }
+  | { k: 'answer'; code: string; v?: string; name?: string }
   | { k: 'full' }
   | { k: 'version'; v: string };
 
@@ -111,7 +117,7 @@ export class HostLobby {
     this.slots[0] = {
       ...this.slots[0],
       kind: 'human',
-      name: `You (${PLAYER_COLORS[HOST_PID].name})`,
+      name: account.name ?? `You (${PLAYER_COLORS[HOST_PID].name})`,
     };
     this.render();
     el.connect.addEventListener('click', () => void this.acceptAnswer());
@@ -215,6 +221,13 @@ export class HostLobby {
       return;
     }
     if (data.k !== 'answer') return;
+    // A signed-in guest is shown by their account name.
+    const guestName = cleanName(data.name);
+    const seat = this.slots.find((s) => s.id === a.pid);
+    if (guestName && seat) {
+      seat.name = guestName;
+      this.render();
+    }
     try {
       await a.peer.acceptAnswer(data.code);
     } catch {
@@ -272,7 +285,12 @@ export class HostLobby {
 
       const label = document.createElement('span');
       label.className = 'mp-slot-name';
-      label.textContent = s.id === HOST_PID ? 'You' : `Slot ${s.id}`;
+      label.textContent =
+        s.id === HOST_PID
+          ? account.name ?? 'You'
+          : s.kind === 'human' && cleanName(s.name)
+            ? s.name
+            : `Slot ${s.id}`;
       row.appendChild(label);
 
       if (s.id === HOST_PID) {
@@ -553,7 +571,7 @@ export class GuestLobby {
       peer.onDisconnected = () => this.say('Lost the connection to the host.', true);
       try {
         const answer = await peer.acceptOffer(data.code);
-        room.send({ k: 'answer', code: answer, v: GAME_VERSION });
+        room.send({ k: 'answer', code: answer, v: GAME_VERSION, ...(account.name ? { name: account.name } : {}) });
       } catch (err) {
         this.say(String(err), true);
       }
