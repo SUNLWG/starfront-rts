@@ -52,6 +52,8 @@ try {
   await send('Runtime.enable');
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: +width, height: +height, deviceScaleFactor: +(process.env.DPR||1), mobile: false });
+  // TOUCH=1 emulates a phone's touch screen, so (pointer: coarse) matches.
+  if (process.env.TOUCH) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await send('Page.navigate', { url });
   await sleep(2000);
   if (process.env.PROFILE) {

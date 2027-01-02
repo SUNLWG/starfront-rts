@@ -13,7 +13,7 @@ import type { MapType } from '../sim/mapgen';
 import type { AiDifficulty } from '../sim/ai';
 import type { PeerConnection } from '../net/peer';
 import { RoomError, RoomLink, inviteLink, makeRoomCode } from '../net/room';
-import { GAME_VERSION } from '../version';
+import { GAME_VERSION, canPlayTogether } from '../version';
 import { NAME_RULE, account } from '../net/account';
 
 /** A name from the wire, if it is a valid account name. */
@@ -554,7 +554,7 @@ export class GuestLobby {
         return;
       }
       if (data.k !== 'offer') return;
-      if (data.v !== GAME_VERSION) {
+      if (!canPlayTogether(data.v, GAME_VERSION)) {
         room.send({ k: 'version', v: GAME_VERSION });
         this.say(
           `The host has ${data.v ? 'version ' + data.v : 'an older version'} and you have ${GAME_VERSION}. Both of you: refresh the page (or close and reopen it), then try again.`,

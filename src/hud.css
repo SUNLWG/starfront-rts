@@ -1277,3 +1277,7 @@ button.qslot:focus-visible { outline: 2px solid var(--fa); outline-offset: 1px; 
 #app.immersive:not(.has-sel) .console-cmd { visibility: hidden; pointer-events: none; }
 /* The opening checklist would cover half a phone's map: keep it short. */
 #app.immersive .first-steps span:not(.next) { display: none; }
+
+/* The touch controls card only makes sense on a touch screen. */
+.help-touch { display: none; }
+@media (pointer: coarse) { .help-touch { display: block; } }

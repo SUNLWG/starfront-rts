@@ -7,6 +7,13 @@ import { EKind, TICK_RATE } from '../sim/types';
 import type { Entity, Player, PlayerId } from '../sim/types';
 import type { World } from '../sim/world';
 
+/**
+ * A touch screen with no mouse: instructions say tap and hold instead of
+ * click and right-click, which a phone player cannot do.
+ */
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+const ORDER = TOUCH ? 'hold your finger on' : 'right-click';
+
 /** Player names come from a lobby, so they are never trusted as markup. */
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) =>
@@ -566,7 +573,7 @@ export class Hud {
              <div><dt>Army</dt><dd>${army}</dd></div>
              <div><dt>Structures</dt><dd>${structures}</dd></div>
            </dl>
-           <em>Drag to select &middot; double-click for every unit of a type &middot; F2 selects the army</em>
+           <em>${TOUCH ? 'Drag a finger to select &middot; double-tap for every unit of a type &middot; hold to give an order &middot; two fingers move the map' : 'Drag to select &middot; double-click for every unit of a type &middot; F2 selects the army'}</em>
          </div>`,
       );
       return;
@@ -611,7 +618,7 @@ export class Hud {
       const status = e.underConstruction
         ? `<div class="sel-progress"><small>${idleSite ? 'Construction halted' : 'Under construction'}</small>
              <div class="pbar"><span data-bind="build"></span></div><i data-bind="buildpct"></i></div>
-           ${idleSite ? '<div class="sel-note warn">No worker on site. Select a worker and right-click the site to resume.</div>' : ''}`
+           ${idleSite ? `<div class="sel-note warn">No worker on site. Select a worker and ${ORDER} the site to resume.</div>` : ''}`
         : e.mobility && e.mobility !== 'anchored'
           ? `<div class="sel-note">${e.mobility === 'walking' ? 'On the move' : e.mobility === 'packing' ? 'Packing up' : 'Anchoring'}</div>`
           : '';
@@ -956,7 +963,9 @@ export class Hud {
         costLumen: 0,
         enabled: true,
         reason: 'Attack-move: engage anything on the way',
-        blurb: 'Attack-move: then right-click the ground. Engages anything met on the way.',
+        blurb: TOUCH
+          ? 'Attack: then tap the ground to attack-move, or tap a unit to attack it, even one of your own.'
+          : 'Attack-move: then right-click the ground. Engages anything met on the way.',
         icon: { glyph: 'attack' },
         action: () => this.cb.onAttackMove(),
       });
@@ -1042,8 +1051,8 @@ export class Hud {
           costScrap: 0,
           costLumen: 0,
           enabled: true,
-          reason: 'Plant here. Right-click the map to walk somewhere first.',
-          blurb: 'Plant here. Right-click the map to walk somewhere first.',
+          reason: `Plant here. ${TOUCH ? 'Hold your finger on' : 'Right-click'} the map to walk somewhere first.`,
+          blurb: `Plant here. ${TOUCH ? 'Hold your finger on' : 'Right-click'} the map to walk somewhere first.`,
           icon: { glyph: 'anchor' },
           action: () => this.cb.onAnchor(b),
         };
@@ -1128,7 +1137,12 @@ export class Hud {
       [workers >= 8, `Select your ${buildingDef(info.hq).name} and train workers (${Math.min(workers, 8)}/8)`],
       [supply, `Select a worker and build a ${buildingDef(info.supplyBuilding).name} for more supply`],
       [military, `Build a ${buildingDef(info.militaryBuilding).name} to train an army`],
-      [army >= 6, `Train an army (${Math.min(army, 6)}/6), then right-click the enemy base, or press A and click`],
+      [
+        army >= 6,
+        TOUCH
+          ? `Train an army (${Math.min(army, 6)}/6), then hold your finger on the enemy base, or tap Attack and tap it`
+          : `Train an army (${Math.min(army, 6)}/6), then right-click the enemy base, or press A and click`,
+      ],
     ];
     steps.forEach((s, i) => {
       if (s[0]) this.stepsReached[i] = true;

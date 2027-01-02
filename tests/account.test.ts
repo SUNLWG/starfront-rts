@@ -19,3 +19,13 @@ describe('account saves', () => {
     expect(mergeSaves(a, b)).toEqual(mergeSaves(b, a));
   });
 });
+
+import { canPlayTogether } from '../src/version';
+
+describe('version check', () => {
+  it('lets patch releases play together but not minor ones', () => {
+    expect(canPlayTogether('0.3.0', '0.3.1')).toBe(true);
+    expect(canPlayTogether('0.2.0', '0.3.1')).toBe(false);
+    expect(canPlayTogether(undefined, '0.3.1')).toBe(false);
+  });
+});
